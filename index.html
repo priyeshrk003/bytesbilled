@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BytesBilled BigQuery audit</title>
+<meta name="claude:search" content="BytesBilled is a BigQuery cost audit tool. A person runs one read-only query in BigQuery, drops the exported CSV into the page, and sees a ranked list of the most expensive query patterns with fixes, an on-demand versus Editions pricing check and storage billing savings. It looks like an itemized bill with dot-leader line items and expandable rows. Also called a BigQuery bill analyzer, cost optimizer or FinOps audit.">
+<style>
+/* Fonts are served from this site (fonts/), not from Google Fonts. Licences: fonts/OFL-MartianMono.txt and fonts/OFL-SchibstedGrotesk.txt */
+@font-face{font-family:'Martian Mono';font-style:normal;font-weight:400 800;font-stretch:75% 112.5%;font-display:swap;src:url('fonts/martian-mono-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Schibsted Grotesk';font-style:normal;font-weight:400 700;font-display:swap;src:url('fonts/schibsted-grotesk-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+</style>
+<style>
+:root{/* Plan: the page is the bill. Cool paper, navy ink, cobalt controls; red, amber and green mark severity only. One 1040px column: statement first, itemized cost drivers below. */
+--bg:#eef1f6;--paper:#fff;--ink:#101c30;--muted:#566380;--line:#cfd6e4;--accent:#2445d4;--on-accent:#fff;--tint:#e8edfb;--crit:#bf2d25;--warn:#946000;--good:#13704a;
+--num:"Martian Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;--body:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a1120;--paper:#121b2d;--ink:#e8edf6;--muted:#97a4bd;--line:#27344d;--accent:#8fa6ff;--on-accent:#0a1120;--tint:#1a2644;--crit:#ff8a80;--warn:#f2b552;--good:#63d3a3;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0a1120;--paper:#121b2d;--ink:#e8edf6;--muted:#97a4bd;--line:#27344d;--accent:#8fa6ff;--on-accent:#0a1120;--tint:#1a2644;--crit:#ff8a80;--warn:#f2b552;--good:#63d3a3;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 var(--body)}
+.wrap{max-width:1040px;margin:0 auto;padding-left:20px;padding-right:20px}
+h1,h2,h3{font-family:var(--num);font-stretch:75%;letter-spacing:-.02em;line-height:1.12;text-wrap:balance;margin:0}
+.num{font-family:var(--num);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+button,input,select{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);background:transparent;color:var(--ink);padding:10px 16px;border-radius:3px;font-weight:700;cursor:pointer;text-decoration:none}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn:hover{filter:brightness(1.1)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.mast{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:18px;padding-bottom:6px}
+.logo{font:700 18px var(--num);font-stretch:75%;letter-spacing:-.02em;color:var(--ink);text-decoration:none}
+.logo b{color:var(--accent)}
+.tag{font-size:13px;color:var(--muted)}
+.hero{padding-top:30px;padding-bottom:30px}
+.hero h1{font-size:clamp(34px,6.4vw,70px);font-weight:800;max-width:18ch}
+.lede{max-width:60ch;font-size:18px;color:var(--muted);margin:18px 0 22px}
+.cta{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.cta span{font-size:14px;color:var(--muted)}
+</style>
+<header class="mast wrap">
+  <a class="logo" href="#top">Bytes<b>Billed</b></a>
+  <span class="tag">Runs in your browser. Nothing is uploaded.</span>
+</header>
+<section class="hero wrap" id="top">
+  <h1>Your BigQuery bill, itemized.</h1>
+  <p class="lede">Run one read-only query in your project, drop the result here, and see which queries, dashboards and datasets cost the most, with the fix for each. No access to your project. The file never leaves this tab.</p>
+  <div class="cta">
+    <button class="btn primary" id="goOwn" type="button">Audit my project</button>
+    <span>About five minutes. A sample audit is below.</span>
+  </div>
+</section>
+
+<style>
+.stmt{background:var(--paper);border:1px solid var(--line);border-top:3px solid var(--ink);padding:24px}
+.stmt-top{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start;border-bottom:2px dashed var(--line);padding-bottom:20px}
+.eyebrow{display:inline-block;font:500 11px var(--num);text-transform:uppercase;letter-spacing:.06em;padding:3px 8px;border:1px solid var(--warn);color:var(--warn);border-radius:2px;margin-bottom:10px}
+.eyebrow.own{border-color:var(--good);color:var(--good)}
+.stmt h2{font-size:24px;font-weight:700}
+.stmt-top p{margin:6px 0 0;font-size:14px}
+.due{display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right}
+.due .k{font-size:13px;color:var(--muted)}
+.due .v{font-size:clamp(38px,6vw,58px);font-weight:800;font-stretch:75%;letter-spacing:-.03em;line-height:1}
+.stamp{display:inline-block;margin-top:8px;padding:6px 10px;border:2px solid var(--crit);color:var(--crit);font:700 13px var(--num);font-stretch:75%;text-transform:uppercase;letter-spacing:.03em;transform:rotate(-2deg);animation:thunk .5s cubic-bezier(.2,1.4,.4,1) .35s backwards}
+.stamp:empty{display:none}
+@keyframes thunk{from{transform:rotate(-9deg) scale(1.6);opacity:0}}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:28px;padding-top:20px}
+.cols h3{font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:8px}
+.ln{display:flex;align-items:baseline;gap:8px;padding:4px 0;font-size:15px}
+.ln span{min-width:0;overflow-wrap:anywhere}
+.ln i{flex:1;min-width:14px;border-bottom:2px dotted var(--line);transform:translateY(-4px)}
+.ln b{font:500 14px var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin-top:20px}
+.facts div{background:var(--paper);padding:12px 14px}
+.facts b{display:block;font:700 20px var(--num);font-stretch:75%;font-variant-numeric:tabular-nums}
+.facts span{display:block;font-size:13px;line-height:1.35;margin-top:4px;color:var(--muted)}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.tools .btn{padding:7px 12px;font-size:14px}
+@media (max-width:700px){.cols{grid-template-columns:1fr}.facts{grid-template-columns:1fr 1fr}.due{align-items:flex-start;text-align:left}}
+</style>
+<section class="wrap" id="report" aria-live="polite">
+  <div class="stmt">
+    <div class="stmt-top">
+      <div>
+        <span class="eyebrow" id="stKind">Sample data from a made-up company</span>
+        <h2>Compute statement</h2>
+        <p class="muted" id="stPeriod"></p>
+      </div>
+      <div class="due">
+        <span class="k">Query spend at a 30-day rate</span>
+        <span class="v num" id="stDue"></span>
+        <span class="stamp" id="stStamp"></span>
+      </div>
+    </div>
+    <div class="cols">
+      <div><h3>By source</h3><div id="stSrc"></div></div>
+      <div><h3>By person or service account</h3><div id="stUsr"></div></div>
+    </div>
+    <div class="facts" id="stFacts"></div>
+    <div class="tools">
+      <button class="btn" id="copyMd" type="button" hidden>Copy the full report as Markdown</button>
+      <button class="btn" id="toSample" type="button" hidden>Back to the sample audit</button>
+    </div>
+  </div>
+</section>
+
+<style>
+.sec{padding-top:46px}
+.sec>h2{font-size:26px;font-weight:700;margin-bottom:6px}
+.sub{color:var(--muted);max-width:66ch;margin:0 0 16px}
+.list{border:1px solid var(--line);background:var(--paper)}
+.drv{border-bottom:1px solid var(--line)}
+.drv:last-child{border-bottom:0}
+.drv summary{list-style:none;cursor:pointer}
+.drv summary::-webkit-details-marker{display:none}
+.drv summary:hover,.drv[open] summary{background:var(--tint)}
+.row{display:grid;grid-template-columns:30px minmax(0,1fr) 200px 104px;gap:6px 14px;align-items:center;padding:14px 16px}
+.rk{color:var(--muted);font-size:13px}
+.tt b{display:block;overflow-wrap:anywhere}
+.tt small{color:var(--muted);font-size:13px}
+.cue{color:var(--accent);text-decoration:underline;white-space:nowrap}
+.drv[open] .cue .a,.drv:not([open]) .cue .b{display:none}
+.bar{display:block;height:4px;background:var(--tint);margin-top:8px}
+.bar i{display:block;height:100%;background:var(--ink)}
+.drv[open] .bar,.drv summary:hover .bar{background:var(--paper)}
+.row .pill{justify-self:end}
+.pill{font:500 11px var(--num);padding:4px 8px;border-radius:2px;border:1px solid currentColor;white-space:nowrap}
+.pill.crit{color:var(--crit)}.pill.warn{color:var(--warn)}.pill.info{color:var(--muted)}.pill.ok{color:var(--good)}
+.amt{font-weight:700;font-size:16px;text-align:right;white-space:nowrap}
+.amt small{font-weight:400;color:var(--muted);font-size:11px}
+.body{padding:6px 16px 18px 60px;display:grid;gap:14px}
+.fx h4{margin:0 0 4px;font-size:15px}
+.fx p{margin:0 0 8px;max-width:68ch}
+.sv{font-weight:700;color:var(--good)}
+pre{font:400 12.5px/1.5 var(--num);background:var(--bg);border:1px solid var(--line);padding:12px;overflow-x:auto;margin:0;white-space:pre}
+.cp{border:1px solid var(--line);background:var(--paper);font-size:12px;padding:3px 9px;border-radius:2px;cursor:pointer;margin:6px 0 8px}
+.meta{font-size:13px;color:var(--muted);margin:0}
+.lock .tt b{color:var(--muted);font-weight:500}
+.gate{padding:22px 16px;text-align:center;background:var(--tint);border-bottom:1px solid var(--line)}
+.gate p{margin:0 0 12px}
+.more{padding:12px 16px;font-size:14px;color:var(--muted)}
+@media (max-width:700px){.row{grid-template-columns:26px minmax(0,1fr) 96px}.row .amt{grid-row:1;grid-column:3}.row .pill{grid-row:2;grid-column:2/4;justify-self:start}.body{padding-left:16px}}
+</style>
+<section class="wrap sec" id="driversSec">
+  <h2>Cost drivers</h2>
+  <p class="sub">Each row is one query pattern: the same query run many times with different values. Ranked by cost. Open a row to see why it is expensive and what to change.</p>
+  <div class="list" id="drivers"></div>
+</section>
+
+<style>
+.card{background:var(--paper);border:1px solid var(--line);padding:20px}
+.verdict{font:700 19px var(--num);font-stretch:75%;margin:0 0 6px}
+.scroll{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
+.tbl th,.tbl td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{font-weight:500;color:var(--muted);font-size:13px}
+.tbl .r{text-align:right;font-family:var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl code{font:400 12px var(--num)}
+.note{font-size:14px;color:var(--muted);max-width:72ch;margin:8px 0 0}
+</style>
+<section class="wrap sec" id="pricingSec">
+  <h2>On-demand or Editions</h2>
+  <p class="sub">BigQuery can bill by bytes scanned or by slot time. Which one is cheaper depends on how much compute your queries use for each byte they read.</p>
+  <div class="card" id="pricing"></div>
+</section>
+<section class="wrap sec" id="storageSec">
+  <h2>Storage billing</h2>
+  <p class="sub">Each dataset is billed on logical (uncompressed) or physical (compressed) bytes. The cheaper choice differs by dataset and is one statement to change.</p>
+  <div class="card" id="storage"></div>
+</section>
+
+<style>
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:16px}
+.step{background:var(--paper);border:1px solid var(--line);padding:16px}
+.step b.n{font:800 22px var(--num);font-stretch:75%;color:var(--accent);display:block;margin-bottom:4px}
+.step p{margin:0;font-size:15px}
+.ctl{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:10px}
+.ctl label,.prices label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.ctl input,.ctl select,.prices input{background:var(--paper);border:1px solid var(--line);padding:8px 10px;border-radius:3px;color:var(--ink)}
+.seg{display:inline-flex;border:1px solid var(--ink);border-radius:3px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:8px 12px;cursor:pointer;font-weight:700;font-size:14px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+#sqlBox{max-height:300px;overflow:auto}
+.drop{display:block;border:2px dashed var(--accent);background:var(--tint);padding:26px 16px;text-align:center;cursor:pointer;margin-top:16px;border-radius:3px}
+.drop.over{background:var(--paper)}
+.drop b{display:block;font-size:17px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+#loadMsg{margin:10px 0 0;font-weight:500}
+#loadMsg.err{color:var(--crit)}
+details.opt{margin-top:16px}
+details.opt summary{cursor:pointer;color:var(--accent);font-weight:500}
+.prices{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.prices input{width:100%}
+@media (max-width:700px){.steps{grid-template-columns:1fr}.prices{grid-template-columns:1fr 1fr}}
+</style>
+<section class="wrap sec" id="own">
+  <h2>Audit your own project</h2>
+  <p class="sub">Both queries read metadata only: job history and table sizes. They never read the rows in your tables, and the result is processed in this tab. Running them usually costs a few cents.</p>
+  <div class="steps">
+    <div class="step"><b class="n">1</b><p><strong>Copy the query.</strong> Set your region and how far back to look. The compute export needs the BigQuery Resource Viewer role; the storage export needs BigQuery Metadata Viewer.</p></div>
+    <div class="step"><b class="n">2</b><p><strong>Run it in the BigQuery console.</strong> Then choose Save results and pick CSV (local file).</p></div>
+    <div class="step"><b class="n">3</b><p><strong>Drop the CSV below.</strong> Add the storage export too if you want the storage check. You can drop both files at once.</p></div>
+  </div>
+  <div class="ctl">
+    <div class="seg" role="group" aria-label="Which export">
+      <button type="button" id="tabC" aria-pressed="true">Compute export</button>
+      <button type="button" id="tabS" aria-pressed="false">Storage export</button>
+    </div>
+    <label for="region">Region or multi-region
+      <input id="region" list="regions" value="us" size="16" autocomplete="off" spellcheck="false">
+    </label>
+    <datalist id="regions"><option value="us"><option value="eu"><option value="us-central1"><option value="us-east1"><option value="europe-west1"><option value="europe-west2"><option value="asia-south1"><option value="asia-southeast1"><option value="australia-southeast1"></datalist>
+    <label for="days">Look back
+      <select id="days"><option value="30">30 days</option><option value="60">60 days</option><option value="90">90 days</option></select>
+    </label>
+    <button class="btn primary" id="copySql" type="button">Copy query</button>
+  </div>
+  <pre id="sqlBox" tabindex="0"></pre>
+  <label class="drop" id="drop" for="fileIn">
+    <b>Drop your CSV here, or choose a file</b>
+    <span class="muted">It is read by this page and never sent anywhere.</span>
+    <input type="file" id="fileIn" accept=".csv,text/csv" multiple>
+  </label>
+  <p id="loadMsg" role="status"></p>
+  <details class="opt">
+    <summary>Prices and assumptions</summary>
+    <p class="note">Query defaults are US list prices. Storage defaults are the us-central1 prices from the example in Google's documentation. Change them to match your region or contract and every number on the page updates.</p>
+    <div class="prices">
+      <label for="pOd">On-demand, $ per TiB<input id="pOd" type="number" step="0.01" min="0" inputmode="decimal"></label>
+      <label for="pSlot">Your reservation, $ per slot-hour<input id="pSlot" type="number" step="0.001" min="0" inputmode="decimal"></label>
+      <label for="pAl">Active logical, $ per GiB-month<input id="pAl" type="number" step="0.001" min="0" inputmode="decimal"></label>
+      <label for="pLl">Long-term logical, $ per GiB-month<input id="pLl" type="number" step="0.001" min="0" inputmode="decimal"></label>
+      <label for="pAp">Active physical, $ per GiB-month<input id="pAp" type="number" step="0.001" min="0" inputmode="decimal"></label>
+      <label for="pLp">Long-term physical, $ per GiB-month<input id="pLp" type="number" step="0.001" min="0" inputmode="decimal"></label>
+    </div>
+    <p class="note">How savings are estimated: each finding assumes a share of that query's bytes can be removed. Full rebuild made incremental, 70%. Schedule halved, 50%; a job running every 15 minutes or more often, 75%. Dashboard moved to a summary table, 60%. Full scan given a partition filter, 60%. SELECT * trimmed, 30%. One finding is counted per query, the low end of the range is half the high end, and the pricing-model switch is never added on top of query fixes. Treat every figure as a planning estimate. The 1 TiB monthly free tier and negotiated discounts are ignored.</p>
+  </details>
+</section>
+
+<style>
+.buy{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}
+.buy .card h3{font-size:20px;margin-bottom:8px}
+.price{font:800 40px var(--num);font-stretch:75%;letter-spacing:-.03em}
+.price small{font:400 14px var(--body);color:var(--muted);letter-spacing:0}
+.buy ul{margin:10px 0 16px;padding-left:20px}
+.buy li{margin:4px 0}
+@media (max-width:700px){.buy{grid-template-columns:1fr}}
+</style>
+<section class="wrap sec" id="buy">
+  <h2>The full report</h2>
+  <p class="sub">The sample above shows everything a full report contains. On your own data the page shows your totals and top three cost drivers for free.</p>
+  <div class="buy">
+    <div class="card">
+      <div class="price"><span id="priceTag"></span> <small>one payment, no subscription</small></div>
+      <ul>
+        <li>Every cost driver, ranked, with the fix and the statement to run</li>
+        <li>On-demand versus Editions verdict with cost scenarios</li>
+        <li>Storage billing saving per dataset</li>
+        <li>The whole report as Markdown for your wiki or a ticket</li>
+        <li>Works for every export you load in this browser</li>
+      </ul>
+      <button class="btn primary" type="button" data-unlock>Unlock the full report</button>
+    </div>
+    <div class="card" id="tuneCard" hidden>
+      <h3>Want it fixed for you?</h3>
+      <p>A fixed-fee tune-up: we make the changes this report recommends in your dbt project and schedules, then measure the bill before and after.</p>
+      <p>Write to <b id="tuneMail"></b></p>
+    </div>
+  </div>
+</section>
+
+<style>
+.faq details{background:var(--paper);border:1px solid var(--line);border-bottom:0;padding:14px 16px}
+.faq details:last-child{border-bottom:1px solid var(--line)}
+.faq summary{cursor:pointer;font-weight:700}
+.faq p{margin:10px 0 0;max-width:70ch;color:var(--muted)}
+footer{padding-top:36px;padding-bottom:48px;font-size:13px;color:var(--muted)}
+dialog{border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:24px;width:min(500px,calc(100vw - 32px));border-radius:4px}
+dialog::backdrop{background:rgba(10,17,32,.62)}
+dialog h3{font-size:20px;margin-bottom:8px}
+dialog form{display:grid;gap:12px}
+dialog input,dialog textarea{width:100%;background:var(--bg);border:1px solid var(--line);padding:10px;border-radius:3px;font-family:var(--num);font-size:14px;color:var(--ink)}
+dialog textarea{height:240px}
+.dl-row{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
+#codeMsg{margin:0;color:var(--crit);min-height:1.4em}
+</style>
+<section class="wrap sec faq">
+  <h2>Questions</h2>
+  <details><summary>Where does my data go?</summary><p>Nowhere. The page parses your CSV in the browser and makes no network requests with it. You can check this yourself: open your browser's developer tools, watch the Network tab, and drop the file.</p></details>
+  <details><summary>What does the export contain?</summary><p>Aggregates per query pattern: run counts, bytes billed, slot time, the tables referenced and the first 500 characters of one example query. The storage export contains byte totals per dataset. No table rows are read.</p></details>
+  <details><summary>How accurate are the numbers?</summary><p>Spend is calculated from the bytes and slot time BigQuery recorded, at the prices you set. Savings are estimates built on stated assumptions, shown under Prices and assumptions. Your invoice is the source of truth.</p></details>
+  <details><summary>Does this work with reservations?</summary><p>Yes. Jobs that ran on a reservation are costed by slot time at the slot-hour price you enter. Jobs that ran on-demand are costed by bytes billed.</p></details>
+  <details><summary>Is this a Google product?</summary><p>No. BytesBilled is independent and is not affiliated with or endorsed by Google.</p></details>
+</section>
+<footer class="wrap">BigQuery and Looker Studio are trademarks of Google LLC. Every figure on this page is an estimate for planning, not a quote or an invoice.<span id="footMail"></span></footer>
+
+<dialog id="dlg">
+  <form id="dlgForm">
+    <h3>Unlock the full report</h3>
+    <p class="muted" style="margin:0">Pay once, get an unlock code by email, enter it here. The code keeps working in this browser.</p>
+    <a class="btn primary" id="buyLink" target="_blank" rel="noopener" style="justify-content:center"></a>
+    <p class="muted" id="buyNote" style="margin:0;font-size:14px"></p>
+    <label for="code" style="font-weight:700">Have a code?</label>
+    <input id="code" autocomplete="off" spellcheck="false" placeholder="BB-XXXX-XXXX-XXXX">
+    <p id="codeMsg" role="status"></p>
+    <div class="dl-row"><button class="btn" type="button" id="dlgClose">Close</button><button class="btn primary" type="submit">Unlock</button></div>
+  </form>
+</dialog>
+<dialog id="txtDlg">
+  <form id="txtForm">
+    <h3>Copy this text</h3>
+    <p class="muted" style="margin:0">Your browser blocked automatic copying. Select all of the text and copy it.</p>
+    <textarea id="txtArea" readonly></textarea>
+    <div class="dl-row"><span></span><button class="btn" type="submit">Close</button></div>
+  </form>
+</dialog>
+
+<script type="text/plain" id="sqlCompute">
+-- BytesBilled compute export. Read-only: job metadata, never the rows in your tables.
+-- Role needed: BigQuery Resource Viewer (roles/bigquery.resourceViewer) on the project.
+WITH j AS (
+  SELECT
+    COALESCE(query_info.query_hashes.normalized_literals, TO_HEX(MD5(query)), 'unknown') AS pattern_id,
+    CASE
+      WHEN EXISTS (SELECT 1 FROM UNNEST(labels) AS l WHERE l.key = 'dbt_invocation_id') THEN 'dbt'
+      WHEN EXISTS (SELECT 1 FROM UNNEST(labels) AS l WHERE l.key LIKE 'looker_studio%' OR (l.key = 'requestor' AND l.value = 'looker_studio')) THEN 'Looker Studio'
+      WHEN job_id LIKE 'scheduled_query_%' OR EXISTS (SELECT 1 FROM UNNEST(labels) AS l WHERE l.key = 'data_source_id' AND l.value = 'scheduled_query') THEN 'Scheduled query'
+      WHEN job_id LIKE 'bquxjob_%' THEN 'Console'
+      WHEN job_id LIKE 'airflow_%' THEN 'Airflow'
+      WHEN user_email LIKE '%gserviceaccount.com' THEN 'Service account'
+      ELSE 'User / API'
+    END AS j_source,
+    IFNULL(user_email, 'unknown') AS j_user,
+    statement_type AS j_stmt,
+    creation_time AS j_time,
+    reservation_id IS NOT NULL AS j_res,
+    IFNULL(total_bytes_billed, 0) AS j_bytes,
+    IFNULL(total_slot_ms, 0) AS j_slot_ms,
+    IFNULL(cache_hit, FALSE) AS j_cache,
+    error_result IS NOT NULL AS j_failed,
+    TIMESTAMP_DIFF(end_time, start_time, MILLISECOND) AS j_ms,
+    ARRAY_TO_STRING(ARRAY(
+      SELECT DISTINCT CONCAT(t.dataset_id, '.', REGEXP_REPLACE(t.table_id, r'[0-9]{8}$', '*'))
+      FROM UNNEST(referenced_tables) AS t LIMIT 6), ' | ') AS j_tables,
+    SUBSTR(REGEXP_REPLACE(query, r'\s+', ' '), 1, 500) AS j_query
+  FROM `region-{{REGION}}`.INFORMATION_SCHEMA.JOBS
+  WHERE creation_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {{DAYS}} DAY)
+    AND job_type = 'QUERY'
+    AND state = 'DONE'
+    AND (statement_type IS NULL OR statement_type != 'SCRIPT')
+)
+SELECT * FROM (
+  SELECT
+    'pattern' AS row_type,
+    pattern_id AS item,
+    COUNT(*) AS runs,
+    COUNT(DISTINCT j_user) AS users,
+    SUM(IF(j_res, 0, j_bytes)) AS od_bytes,
+    SUM(j_slot_ms) AS slot_ms,
+    SUM(IF(j_res, j_slot_ms, 0)) AS res_slot_ms,
+    COUNTIF(j_cache) AS cache_hits,
+    COUNTIF(j_failed) AS failed_runs,
+    SUM(IF(j_failed, j_slot_ms, 0)) AS failed_slot_ms,
+    COUNT(DISTINCT DATE(j_time)) AS active_days,
+    FORMAT_TIMESTAMP('%Y-%m-%d', MIN(j_time)) AS first_day,
+    FORMAT_TIMESTAMP('%Y-%m-%d', MAX(j_time)) AS last_day,
+    APPROX_QUANTILES(j_ms, 2)[OFFSET(1)] AS median_ms,
+    MAX(j_bytes) AS max_bytes,
+    ANY_VALUE(j_stmt) AS statement_type,
+    ANY_VALUE(j_source) AS src,
+    APPROX_TOP_COUNT(j_user, 1)[OFFSET(0)].value AS top_user,
+    ANY_VALUE(j_tables) AS tables,
+    ANY_VALUE(j_query) AS query_text
+  FROM j
+  GROUP BY pattern_id
+  ORDER BY SUM(IF(j_res, 0, j_bytes)) / POW(1024, 4) * 6.25
+         + SUM(IF(j_res, j_slot_ms, 0)) / 3600000 * 0.06 DESC
+  LIMIT 2000
+)
+UNION ALL
+SELECT
+  'total' AS row_type,
+  'all' AS item,
+  COUNT(*) AS runs,
+  COUNT(DISTINCT j_user) AS users,
+  SUM(IF(j_res, 0, j_bytes)) AS od_bytes,
+  SUM(j_slot_ms) AS slot_ms,
+  SUM(IF(j_res, j_slot_ms, 0)) AS res_slot_ms,
+  COUNTIF(j_cache) AS cache_hits,
+  COUNTIF(j_failed) AS failed_runs,
+  SUM(IF(j_failed, j_slot_ms, 0)) AS failed_slot_ms,
+  COUNT(DISTINCT DATE(j_time)) AS active_days,
+  FORMAT_TIMESTAMP('%Y-%m-%d', MIN(j_time)) AS first_day,
+  FORMAT_TIMESTAMP('%Y-%m-%d', MAX(j_time)) AS last_day,
+  APPROX_QUANTILES(j_ms, 2)[OFFSET(1)] AS median_ms,
+  MAX(j_bytes) AS max_bytes,
+  CAST(NULL AS STRING) AS statement_type,
+  CAST(NULL AS STRING) AS src,
+  CAST(NULL AS STRING) AS top_user,
+  CAST(NULL AS STRING) AS tables,
+  CAST(NULL AS STRING) AS query_text
+FROM j
+UNION ALL
+SELECT
+  'source' AS row_type,
+  j_source AS item,
+  COUNT(*) AS runs,
+  COUNT(DISTINCT j_user) AS users,
+  SUM(IF(j_res, 0, j_bytes)) AS od_bytes,
+  SUM(j_slot_ms) AS slot_ms,
+  SUM(IF(j_res, j_slot_ms, 0)) AS res_slot_ms,
+  COUNTIF(j_cache) AS cache_hits,
+  COUNTIF(j_failed) AS failed_runs,
+  SUM(IF(j_failed, j_slot_ms, 0)) AS failed_slot_ms,
+  COUNT(DISTINCT DATE(j_time)) AS active_days,
+  FORMAT_TIMESTAMP('%Y-%m-%d', MIN(j_time)) AS first_day,
+  FORMAT_TIMESTAMP('%Y-%m-%d', MAX(j_time)) AS last_day,
+  APPROX_QUANTILES(j_ms, 2)[OFFSET(1)] AS median_ms,
+  MAX(j_bytes) AS max_bytes,
+  CAST(NULL AS STRING) AS statement_type,
+  CAST(NULL AS STRING) AS src,
+  CAST(NULL AS STRING) AS top_user,
+  CAST(NULL AS STRING) AS tables,
+  CAST(NULL AS STRING) AS query_text
+FROM j
+GROUP BY j_source
+UNION ALL
+SELECT * FROM (
+  SELECT
+    'user' AS row_type,
+    j_user AS item,
+    COUNT(*) AS runs,
+    COUNT(DISTINCT j_user) AS users,
+    SUM(IF(j_res, 0, j_bytes)) AS od_bytes,
+    SUM(j_slot_ms) AS slot_ms,
+    SUM(IF(j_res, j_slot_ms, 0)) AS res_slot_ms,
+    COUNTIF(j_cache) AS cache_hits,
+    COUNTIF(j_failed) AS failed_runs,
+    SUM(IF(j_failed, j_slot_ms, 0)) AS failed_slot_ms,
+    COUNT(DISTINCT DATE(j_time)) AS active_days,
+    FORMAT_TIMESTAMP('%Y-%m-%d', MIN(j_time)) AS first_day,
+    FORMAT_TIMESTAMP('%Y-%m-%d', MAX(j_time)) AS last_day,
+    APPROX_QUANTILES(j_ms, 2)[OFFSET(1)] AS median_ms,
+    MAX(j_bytes) AS max_bytes,
+    CAST(NULL AS STRING) AS statement_type,
+    CAST(NULL AS STRING) AS src,
+    CAST(NULL AS STRING) AS top_user,
+    CAST(NULL AS STRING) AS tables,
+    CAST(NULL AS STRING) AS query_text
+  FROM j
+  GROUP BY j_user
+  ORDER BY SUM(IF(j_res, 0, j_bytes)) DESC, SUM(j_slot_ms) DESC
+  LIMIT 25
+)
+</script>
+<script type="text/plain" id="sqlStorage">
+-- BytesBilled storage export. Read-only: table sizes, never the rows in your tables.
+-- Role needed: BigQuery Metadata Viewer (roles/bigquery.metadataViewer) on the project.
+SELECT
+  s.table_schema AS dataset_name,
+  COUNT(*) AS table_count,
+  SUM(IF(s.deleted = FALSE, s.active_logical_bytes, 0)) AS active_logical_bytes,
+  SUM(IF(s.deleted = FALSE, s.long_term_logical_bytes, 0)) AS long_term_logical_bytes,
+  SUM(s.active_physical_bytes) AS active_physical_bytes,
+  SUM(s.long_term_physical_bytes) AS long_term_physical_bytes,
+  SUM(s.time_travel_physical_bytes) AS time_travel_physical_bytes,
+  SUM(s.fail_safe_physical_bytes) AS fail_safe_physical_bytes,
+  ANY_VALUE(o.option_value) AS billing_model
+FROM `region-{{REGION}}`.INFORMATION_SCHEMA.TABLE_STORAGE AS s
+LEFT JOIN (
+  SELECT schema_name, option_value
+  FROM `region-{{REGION}}`.INFORMATION_SCHEMA.SCHEMATA_OPTIONS
+  WHERE option_name = 'storage_billing_model'
+) AS o
+  ON o.schema_name = s.table_schema
+WHERE s.total_physical_bytes + s.fail_safe_physical_bytes > 0
+  AND s.table_type = 'BASE TABLE'
+GROUP BY s.table_schema
+ORDER BY 3 DESC
+</script>
+
+<script id="engine">
+const BB = (() => {
+  const TIB = Math.pow(2, 40), GIB = Math.pow(2, 30);
+  const DEF = { odPerTib: 6.25, slotHr: 0.06, alGib: 0.02, llGib: 0.01, apGib: 0.04, lpGib: 0.02 };
+  const n = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
+  const gib = b => { const g = b / GIB; return g >= 1024 ? (g / 1024).toFixed(g >= 10240 ? 0 : 1) + ' TiB' : g >= 10 ? Math.round(g) + ' GiB' : g >= 0.1 ? g.toFixed(1) + ' GiB' : Math.round(g * 1024) + ' MiB'; };
+  const usd = v => { const a = Math.abs(v), d = a >= 100 ? 0 : 2; return (v < 0 ? '-' : '') + '$' + a.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+
+  function hash(str) {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0, ch; i < str.length; i++) { ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+  }
+
+  function parseCSV(text) {
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else if (c !== '\r') cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    const clean = rows.filter(r => r.some(v => v !== ''));
+    if (!clean.length) return { headers: [], rows: [] };
+    const headers = clean[0].map(h => h.trim().toLowerCase());
+    return { headers, rows: clean.slice(1).map(r => { const o = {}; headers.forEach((h, i) => { o[h] = r[i] === undefined ? '' : r[i]; }); return o; }) };
+  }
+  const kind = h => h.includes('row_type') && h.includes('od_bytes') ? 'compute' : h.includes('active_logical_bytes') ? 'storage' : null;
+
+  const VERB = { SELECT: 'SELECT', CREATE_TABLE_AS_SELECT: 'CREATE TABLE AS', MERGE: 'MERGE', INSERT: 'INSERT', UPDATE: 'UPDATE', DELETE: 'DELETE', EXPORT_DATA: 'EXPORT' };
+  function titleOf(r) {
+    const verb = VERB[r.statement_type] || (r.statement_type || 'Query').replace(/_/g, ' ');
+    const t = (r.tables || '').split(' | ').filter(Boolean);
+    if (t.length) return verb + ' on ' + t[0] + (t.length > 1 ? ' and ' + (t.length - 1) + ' more' : '');
+    const q = (r.query_text || '').slice(0, 56);
+    return q ? verb + ': ' + q : verb + ' (query text not available)';
+  }
+
+  const SNIP = {
+    rebuild: ["{{ config(", "    materialized='incremental',", "    incremental_strategy='insert_overwrite',", "    partition_by={'field': 'event_date', 'data_type': 'date'}", ") }}", "select ... from source", "{% if is_incremental() %}", "where event_date >= date_sub(current_date(), interval 3 day)", "{% endif %}"].join('\n'),
+    bi: ["CREATE OR REPLACE TABLE reporting.dashboard_daily", "PARTITION BY day AS", "SELECT DATE(<timestamp_column>) AS day, <dimensions>, COUNT(*) AS events", "FROM `<TABLE>`", "GROUP BY day, <dimensions>;", "-- Rebuild it once a day, then point the dashboard at it."].join('\n'),
+    scan: ["CREATE TABLE `<TABLE>_partitioned`", "PARTITION BY DATE(<timestamp_column>)", "CLUSTER BY <column_you_filter_on> AS", "SELECT * FROM `<TABLE>`;", "", "ALTER TABLE `<TABLE>_partitioned`", "SET OPTIONS (require_partition_filter = TRUE);"].join('\n'),
+    manual: ["bq query --use_legacy_sql=false --maximum_bytes_billed=107374182400 'SELECT ...'", "# The query fails instead of billing more than 100 GiB."].join('\n')
+  };
+
+  function diagnose(p, totalM) {
+    const out = [], q = (p.query_text || '').toLowerCase();
+    if (p.costM < Math.max(5, totalM * 0.005)) return out;
+    const table = (p.tables || '').split(' | ')[0] || 'dataset.table';
+    const snip = k => SNIP[k].replace(/<TABLE>/g, table);
+    const manual = p.source === 'Console';
+    if (manual) {
+      if (p.maxCost >= 20) out.push({ id: 'manual', label: 'Costly one-off query', pct: 0, why: 'One run of this query cost ' + usd(p.maxCost) + '.', fix: 'Set a default maximum bytes billed for interactive queries and a daily quota per user, so a single query cannot do this again.', snippet: snip('manual') });
+      return out;
+    }
+    const bi = /looker|tableau|metabase|power ?bi|superset|sigma/i.test(p.source);
+    const dated = /_partitiontime|_partitiondate|_table_suffix|current_date|current_timestamp|date_sub|timestamp_sub|date_add|interval\s+\d|between\s|>=?\s*(date|timestamp)?\s*['"@(]/.test(q);
+    const star = /select\s+(distinct\s+)?(\w+\.)?\*(?!\s*(except|replace))/.test(q);
+    const stable = p.runs >= 5 && p.maxBytes <= 1.2 * p.avgBytes && p.avgBytes >= 2 * GIB;
+    const rebuild = (p.statement_type === 'CREATE_TABLE_AS_SELECT' || /create\s+or\s+replace\s+table/.test(q)) && p.runsPerDay >= 0.8 && p.runs >= 5;
+    if (rebuild) out.push({ id: 'rebuild', label: 'Full rebuild every run', pct: 0.7, why: 'Rebuilds the whole table on every run and scans about ' + gib(p.avgBytes) + ' each time.', fix: 'Make it incremental: partition the target by date and process only new or changed partitions. In dbt, switch the model to an incremental materialization.', snippet: snip('rebuild') });
+    if (!bi && p.activeDays >= 3 && p.runsPerDay >= 24) {
+      const mins = Math.round(1440 / p.runsPerDay), every = mins >= 55 ? 'about once an hour' : 'about every ' + Math.max(1, mins) + ' minutes';
+      out.push({ id: 'freq', label: 'Runs ' + (mins >= 55 ? 'hourly' : 'every ' + Math.max(1, mins) + ' min'), pct: p.runsPerDay >= 96 ? 0.75 : 0.5, why: 'Runs ' + Math.round(p.runsPerDay) + ' times a day, ' + every + ', and bills ' + gib(p.avgBytes) + ' each time.', fix: 'Match the schedule to how fresh the result really needs to be. Halving the frequency halves this line. If the source changes rarely, trigger the job on change or read from a small incremental table.', snippet: '' });
+    }
+    if (bi) out.push({ id: 'bi', label: 'Dashboard reads raw tables', pct: 0.6, why: p.source + ' sends this query each time a dashboard is viewed or refreshed, and it scans about ' + gib(p.avgBytes) + ' every time.', fix: 'Point the dashboard at a small summary table that is rebuilt on a schedule, and turn on result caching in the dashboard tool.', snippet: snip('bi') });
+    if (!rebuild && stable && !dated) out.push({ id: 'scan', label: 'Scans the whole table', pct: 0.6, why: 'Every run bills about the same ' + gib(p.avgBytes) + ' and the query has no date filter, which usually means it reads the whole table.', fix: 'Partition the table by date, cluster it by the columns you filter on, and filter on the partition column in this query.' + (/\*/.test(table) ? ' For date-sharded tables, add a _TABLE_SUFFIX filter.' : ''), snippet: snip('scan') });
+    if (star && p.avgBytes >= GIB) out.push({ id: 'star', label: 'SELECT * on a large table', pct: 0.3, why: 'Selects every column. BigQuery bills for each column read, so columns nobody uses are paid for on every run.', fix: 'List only the columns the consumer needs.', snippet: '' });
+    return out.sort((a, b) => b.pct - a.pct);
+  }
+
+  function analyzeCompute(rows, S, storage) {
+    S = Object.assign({}, DEF, S);
+    const cost = r => n(r.od_bytes) / TIB * S.odPerTib + n(r.res_slot_ms) / 36e5 * S.slotHr;
+    const pr = rows.filter(r => r.row_type === 'pattern');
+    let tot = rows.find(r => r.row_type === 'total');
+    if (!tot) {
+      tot = { runs: 0, od_bytes: 0, slot_ms: 0, res_slot_ms: 0, cache_hits: 0, failed_runs: 0, failed_slot_ms: 0, first_day: '', last_day: '' };
+      pr.forEach(r => { ['runs', 'od_bytes', 'slot_ms', 'res_slot_ms', 'cache_hits', 'failed_runs', 'failed_slot_ms'].forEach(k => { tot[k] += n(r[k]); }); if (r.first_day && (!tot.first_day || r.first_day < tot.first_day)) tot.first_day = r.first_day; if (r.last_day > tot.last_day) tot.last_day = r.last_day; });
+    }
+    const d0 = Date.parse(tot.first_day), d1 = Date.parse(tot.last_day);
+    const days = Math.max(1, isFinite(d0) && isFinite(d1) ? Math.round((d1 - d0) / 864e5) + 1 : n(tot.active_days) || 30);
+    const mf = 30 / days, total = cost(tot), totalM = total * mf;
+    const patterns = pr.map(r => {
+      const c = cost(r), runs = Math.max(1, n(r.runs)), bytes = n(r.od_bytes), activeDays = Math.max(1, n(r.active_days));
+      const p = { item: r.item, title: titleOf(r), source: r.src || 'Unknown', user: r.top_user || '', users: n(r.users), tables: r.tables || '', query_text: r.query_text || '', statement_type: r.statement_type || '', runs, activeDays, runsPerDay: runs / activeDays, cost: c, costM: c * mf, share: total > 0 ? c / total : 0, avgBytes: bytes / runs, maxBytes: n(r.max_bytes), maxCost: n(r.max_bytes) / TIB * S.odPerTib, first: r.first_day || '', last: r.last_day || '', medianMs: n(r.median_ms) };
+      p.findings = diagnose(p, totalM);
+      p.findings.forEach(f => { f.saving = p.costM * f.pct; });
+      p.saving = p.findings.length ? p.findings[0].saving : 0;
+      p.sev = !p.findings.length ? 'ok' : p.saving >= totalM * 0.04 ? 'crit' : p.saving >= totalM * 0.01 || p.findings[0].id === 'manual' ? 'warn' : 'info';
+      return p;
+    }).sort((a, b) => b.cost - a.cost);
+    const group = (type, key) => {
+      let g = rows.filter(r => r.row_type === type).map(r => ({ name: r.item || 'unknown', cost: cost(r) }));
+      if (!g.length) { const m = {}; patterns.forEach(p => { const k = p[key] || 'unknown'; m[k] = (m[k] || 0) + p.cost; }); g = Object.keys(m).map(k => ({ name: k, cost: m[k] })); }
+      return g.filter(x => x.cost > 0).sort((a, b) => b.cost - a.cost).map(x => ({ name: x.name, costM: x.cost * mf, share: total > 0 ? x.cost / total : 0 }));
+    };
+    const odCost = n(tot.od_bytes) / TIB * S.odPerTib, odSlotH = Math.max(0, n(tot.slot_ms) - n(tot.res_slot_ms)) / 36e5, resSlotH = n(tot.res_slot_ms) / 36e5;
+    const eff = odSlotH > 0 ? odCost / odSlotH : 0, odCostM = odCost * mf, K = [1.25, 1.5, 2];
+    const ed = { odCostM, odSlotHM: odSlotH * mf, resSlotHM: resSlotH * mf, eff, K, std: K.map(k => odSlotH * 0.04 * k * mf), ent: K.map(k => odSlotH * 0.06 * k * mf) };
+    ed.verdict = odCost <= 0 ? (resSlotH > 0 ? 'reserved' : 'none') : odCostM < 300 ? 'small' : eff >= 0.12 ? 'likely' : eff >= 0.05 ? 'borderline' : 'stay';
+    ed.saveTyp = Math.max(0, odCostM - ed.ent[1]); ed.saveLow = Math.max(0, odCostM - ed.ent[2]); ed.saveHigh = Math.max(0, odCostM - ed.std[0]);
+    const fixSave = Math.min(totalM * 0.7, patterns.reduce((a, p) => a + p.saving, 0));
+    const lever = Math.max(fixSave, ed.verdict === 'likely' ? ed.saveTyp : 0), stSave = storage ? storage.save : 0;
+    const top5 = patterns.slice(0, 5).reduce((a, p) => a + p.cost, 0);
+    return { days, mf, first: tot.first_day || '', last: tot.last_day || '', runs: n(tot.runs), total, totalM, patterns, sources: group('source', 'source'), users: group('user', 'user'), ed, fixSave, saveHigh: lever + stSave, saveLow: lever * 0.5 + stSave * 0.8, top5Share: total > 0 ? top5 / total : 0, coverage: total > 0 ? Math.min(1, patterns.reduce((a, p) => a + p.cost, 0) / total) : 0, cacheRate: n(tot.runs) > 0 ? n(tot.cache_hits) / n(tot.runs) : 0, failed: n(tot.failed_runs), failedSlotH: n(tot.failed_slot_ms) / 36e5 * mf };
+  }
+
+  function analyzeStorage(rows, S) {
+    S = Object.assign({}, DEF, S);
+    const ds = rows.map(r => {
+      const al = n(r.active_logical_bytes) / GIB, ll = n(r.long_term_logical_bytes) / GIB, ap = (n(r.active_physical_bytes) + n(r.fail_safe_physical_bytes)) / GIB, lp = n(r.long_term_physical_bytes) / GIB;
+      const logical = al * S.alGib + ll * S.llGib, physical = ap * S.apGib + lp * S.lpGib, model = /physical/i.test(r.billing_model || '') ? 'physical' : 'logical';
+      const cur = model === 'physical' ? physical : logical, alt = model === 'physical' ? logical : physical, diff = cur - alt;
+      return { name: r.dataset_name || 'unknown', tables: n(r.table_count), logical, physical, model, cur, alt, save: diff > 1 && diff > cur * 0.05 ? diff : 0, to: model === 'physical' ? 'LOGICAL' : 'PHYSICAL', tt: ap > 0 ? (n(r.time_travel_physical_bytes) + n(r.fail_safe_physical_bytes)) / GIB / ap : 0 };
+    }).sort((a, b) => b.save - a.save || b.cur - a.cur);
+    return { ds, cur: ds.reduce((a, d) => a + d.cur, 0), save: ds.reduce((a, d) => a + d.save, 0), count: ds.filter(d => d.save > 0).length };
+  }
+
+  function sampleCompute() {
+    const sa = x => x + '@acme-data.iam.gserviceaccount.com', A = '`acme-data.';
+    const P = [
+      ['SELECT', 'Scheduled query', sa('svc-monitoring'), 'raw.app_events', 720, 30, 310, 318, 90, 'SELECT device_os, event_name, COUNT(*) AS events, APPROX_QUANTILES(latency_ms, 100)[OFFSET(95)] AS p95_latency FROM ' + A + 'raw.app_events` GROUP BY device_os, event_name'],
+      ['SELECT', 'Looker Studio', sa('looker-studio'), 'raw.app_events', 5400, 30, 38, 41, 120, 'SELECT DATE(event_timestamp) AS day, country, COUNT(DISTINCT user_id) AS users, SUM(revenue) AS revenue FROM ' + A + 'raw.app_events` WHERE event_timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 90 DAY) GROUP BY day, country'],
+      ['CREATE_TABLE_AS_SELECT', 'dbt', sa('dbt-prod'), 'analytics_301.events_*', 30, 30, 4100, 4180, 150, 'create or replace table ' + A + "marts.fct_sessions` as ( select user_pseudo_id, session_id, min(event_timestamp) as started_at, countif(event_name = 'purchase') as purchases from " + A + 'analytics_301.events_*` group by 1, 2 )'],
+      ['MERGE', 'Airflow', sa('airflow'), 'raw.crm_contacts | marts.dim_customers', 720, 30, 142, 145, 160, 'MERGE ' + A + 'marts.dim_customers` t USING (SELECT * FROM ' + A + 'raw.crm_contacts`) s ON t.customer_id = s.customer_id WHEN MATCHED THEN UPDATE SET t.email = s.email, t.plan = s.plan WHEN NOT MATCHED THEN INSERT ROW'],
+      ['SELECT', 'Scheduled query', sa('svc-ops'), 'raw.orders_stream', 8640, 30, 9.5, 9.9, 70, 'SELECT * FROM ' + A + "raw.orders_stream` WHERE status = 'pending'"],
+      ['SELECT', 'Looker Studio', sa('looker-studio'), 'analytics_301.events_*', 2100, 30, 22, 26, 110, 'SELECT event_name, traffic_source.medium AS medium, COUNT(*) AS events FROM ' + A + "analytics_301.events_*` WHERE _TABLE_SUFFIX BETWEEN FORMAT_DATE('%Y%m%d', DATE_SUB(CURRENT_DATE(), INTERVAL 28 DAY)) AND FORMAT_DATE('%Y%m%d', CURRENT_DATE()) GROUP BY event_name, medium"],
+      ['SELECT', 'User / API', 'ravi@acme.example', 'raw.app_events', 260, 22, 95, 310, 140, 'SELECT user_id, event_name, event_timestamp, properties FROM ' + A + 'raw.app_events` WHERE DATE(event_timestamp) BETWEEN @start AND @end AND event_name IN UNNEST(@events)'],
+      ['SELECT', 'Console', 'ana@acme.example', 'raw.app_events', 4, 3, 5200, 5340, 60, 'SELECT * FROM ' + A + "raw.app_events` WHERE user_id = 'u_88213'"],
+      ['CREATE_TABLE_AS_SELECT', 'dbt', sa('dbt-prod'), 'marts.fct_orders', 30, 30, 610, 622, 130, 'create or replace table ' + A + 'marts.agg_daily_revenue` as ( select order_date, channel, sum(net_revenue) as revenue from ' + A + 'marts.fct_orders` group by 1, 2 )'],
+      ['SELECT', 'Service account', sa('reverse-etl'), 'marts.dim_customers', 2880, 30, 6.2, 6.4, 80, 'SELECT * FROM ' + A + 'marts.dim_customers`'],
+      ['SELECT', 'Scheduled query', sa('svc-growth'), 'analytics_301.events_*', 30, 30, 520, 560, 120, 'SELECT user_pseudo_id, MIN(event_date) AS first_seen, COUNTIF(event_name = \'sign_up\') AS signups FROM ' + A + "analytics_301.events_*` WHERE _TABLE_SUFFIX BETWEEN FORMAT_DATE('%Y%m%d', DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)) AND FORMAT_DATE('%Y%m%d', CURRENT_DATE()) GROUP BY 1"],
+      ['SELECT', 'dbt', sa('dbt-prod'), 'marts.fct_sessions', 600, 30, 12, 12.4, 60, 'select count(*) as failures from ( select session_id from ' + A + 'marts.fct_sessions` where session_id is null )'],
+      ['EXPORT_DATA', 'Airflow', sa('airflow'), 'marts.fct_orders', 30, 30, 240, 246, 70, "EXPORT DATA OPTIONS (uri = 'gs://acme-exports/orders/*.parquet', format = 'PARQUET', overwrite = true) AS SELECT * FROM " + A + 'marts.fct_orders`'],
+      ['SELECT', 'Console', 'meera@acme.example', 'marts.fct_orders | marts.dim_customers', 12, 7, 300, 1150, 150, 'SELECT c.plan, o.channel, SUM(o.net_revenue) AS revenue FROM ' + A + 'marts.fct_orders` o JOIN ' + A + "marts.dim_customers` c USING (customer_id) WHERE o.order_date >= '2026-01-01' GROUP BY 1, 2"],
+      ['MERGE', 'dbt', sa('dbt-prod'), 'raw.orders_stream | marts.fct_orders', 30, 30, 85, 92, 140, 'merge into ' + A + 'marts.fct_orders` as t using ( select order_id, customer_id, net_revenue, updated_at from ' + A + 'raw.orders_stream` where date(updated_at) >= date_sub(current_date(), interval 3 day) ) as s on t.order_id = s.order_id when matched then update set t.net_revenue = s.net_revenue when not matched then insert row'],
+      ['SELECT', 'Looker Studio', sa('looker-studio'), 'marts.agg_daily_revenue', 3000, 30, 0.4, 0.5, 40, 'SELECT order_date, channel, revenue FROM ' + A + 'marts.agg_daily_revenue` WHERE order_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 180 DAY)']
+    ];
+    const rows = [], src = {}, usr = {}, T = { runs: 0, od: 0, slot: 0 };
+    const add = (m, k, runs, od, slot) => { m[k] = m[k] || { runs: 0, od: 0, slot: 0 }; m[k].runs += runs; m[k].od += od; m[k].slot += slot; };
+    P.forEach((p, i) => {
+      const od = Math.round(p[4] * p[6] * GIB), slot = Math.round(p[4] * p[6] * p[8] * 1000);
+      rows.push({ row_type: 'pattern', item: 'sample' + i, runs: p[4], users: p[1] === 'User / API' ? 3 : 1, od_bytes: od, slot_ms: slot, res_slot_ms: 0, cache_hits: 0, failed_runs: 0, failed_slot_ms: 0, active_days: p[5], first_day: '2026-11-29', last_day: '2026-12-28', median_ms: Math.round(p[6] * 40 + 900), max_bytes: Math.round(p[7] * GIB), statement_type: p[0], src: p[1], top_user: p[2], tables: p[3], query_text: p[9] });
+      add(src, p[1], p[4], od, slot); add(usr, p[2], p[4], od, slot); T.runs += p[4]; T.od += od; T.slot += slot;
+    });
+    const tail = { runs: 1900, od: Math.round(T.od * 0.06), slot: Math.round(T.slot * 0.06) };
+    add(src, 'Console', tail.runs, tail.od, tail.slot); add(usr, 'ana@acme.example', 700, Math.round(tail.od * 0.4), Math.round(tail.slot * 0.4)); add(usr, 'meera@acme.example', 1200, Math.round(tail.od * 0.6), Math.round(tail.slot * 0.6));
+    const roll = (type, m) => Object.keys(m).forEach(k => rows.push({ row_type: type, item: k, runs: m[k].runs, od_bytes: m[k].od, slot_ms: m[k].slot, res_slot_ms: 0 }));
+    rows.push({ row_type: 'total', item: 'all', runs: T.runs + tail.runs + 3400, users: 9, od_bytes: T.od + tail.od, slot_ms: T.slot + tail.slot, res_slot_ms: 0, cache_hits: 3400, failed_runs: 212, failed_slot_ms: 1.9e9, active_days: 30, first_day: '2026-11-29', last_day: '2026-12-28' });
+    roll('source', src); roll('user', usr);
+    return rows;
+  }
+  function sampleStorage() {
+    const g = x => Math.round(x * GIB), mk = (name, t, al, ll, ap, lp, tt, fs, model) => ({ dataset_name: name, table_count: t, active_logical_bytes: g(al), long_term_logical_bytes: g(ll), active_physical_bytes: g(ap), long_term_physical_bytes: g(lp), time_travel_physical_bytes: g(tt), fail_safe_physical_bytes: g(fs), billing_model: model || '' });
+    return [mk('raw', 48, 4200, 21000, 610, 2900, 60, 45), mk('analytics_301', 400, 900, 9800, 150, 1350, 5, 10), mk('marts', 62, 2600, 300, 1900, 40, 1150, 700), mk('staging', 30, 800, 0, 500, 0, 380, 260), mk('exports', 12, 40, 1500, 9, 310, 0, 1), mk('ml_features', 18, 300, 1200, 120, 300, 4, 6, '"PHYSICAL"')];
+  }
+  return { DEF, TIB, GIB, gib, usd, hash, parseCSV, kind, analyzeCompute, analyzeStorage, sampleCompute, sampleStorage };
+})();
+</script>
+
+<script>
+(() => {
+  const CONFIG = { price: '$99', checkoutUrl: '', contactEmail: '', codeHash: 4126590221050403 };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const usd = BB.usd, gib = BB.gib, pct = x => Math.round(x * 100) + '%', int = x => Math.round(x).toLocaleString('en-US');
+  const PRICE = { pOd: 'odPerTib', pSlot: 'slotHr', pAl: 'alGib', pLl: 'llGib', pAp: 'apGib', pLp: 'lpGib' };
+  let st = { S: Object.assign({}, BB.DEF), region: 'us', days: 30, mode: 'sample', compute: null, storage: null, unlocked: false, tab: 'compute' };
+  let model = null;
+
+  const sqlText = which => $(which === 'storage' ? 'sqlStorage' : 'sqlCompute').textContent.trim().replace(/\{\{REGION\}\}/g, st.region).replace(/\{\{DAYS\}\}/g, st.days);
+  const line = (name, val) => '<div class="ln"><span>' + esc(name) + '</span><i></i><b>' + esc(val) + '</b></div>';
+  const pre = text => text ? '<pre>' + esc(text) + '</pre><button class="cp" type="button" data-copy>Copy</button>' : '';
+  const unlockBtn = label => '<button class="btn primary" type="button" data-unlock>' + esc(label) + '</button>';
+
+  function driver(p, i, open, maxShare) {
+    const f = p.findings[0], rk = String(i + 1).padStart(2, '0');
+    const pill = '<span class="pill ' + p.sev + '">' + esc(f ? f.label : 'No issue found') + '</span>';
+    const amt = '<span class="amt num">' + usd(p.costM) + '<small> /mo</small></span>';
+    const bar = '<span class="bar"><i style="width:' + Math.max(2, Math.round(p.share / maxShare * 100)) + '%"></i></span>';
+    const sub = esc(p.source) + ' · ' + int(p.runs) + ' runs · ' + gib(p.avgBytes) + ' a run';
+    if (!open) return '<div class="drv lock"><div class="row"><span class="rk num">' + rk + '</span><span class="tt"><b>Query hidden in the free preview</b><small>' + sub + '</small>' + bar + '</span>' + pill + amt + '</div></div>';
+    const fx = p.findings.map((x, k) => '<div class="fx"><h4>' + esc(x.label) + '</h4><p>' + esc(x.why) + ' ' + esc(x.fix) + '</p>' + pre(x.snippet) + (x.saving > 0 ? (k === 0 ? '<p class="sv">Estimated saving: ' + usd(x.saving) + ' a month, assuming ' + pct(x.pct) + ' fewer bytes.</p>' : '<p class="meta">Done instead of the fix above, this would save about ' + usd(x.saving) + ' a month. It is not added to the total.</p>') : '') + '</div>').join('') || '<div class="fx"><p>Nothing to fix here. The cost comes from the amount of data this query needs to read.</p></div>';
+    const meta = [p.user && 'Run by ' + p.user, p.users > 1 && p.users + ' users', p.first && 'seen ' + p.first + ' to ' + p.last, p.medianMs && 'median runtime ' + (p.medianMs / 1000).toFixed(1) + ' s', p.tables && 'tables: ' + p.tables].filter(Boolean).join(' · ');
+    return '<details class="drv"><summary><div class="row"><span class="rk num">' + rk + '</span><span class="tt"><b>' + esc(p.title) + '</b><small>' + sub + ' · <span class="cue"><span class="a">' + (f ? 'Show the fix' : 'Show details') + '</span><span class="b">Hide</span></span></small>' + bar + '</span>' + pill + amt + '</div></summary><div class="body">' + fx + '<p class="meta">' + esc(meta) + '</p>' + (p.query_text ? '<pre>' + esc(p.query_text) + '</pre>' : '') + '</div></details>';
+  }
+
+  function pricingHTML(m, open) {
+    const e = m.ed;
+    if (e.verdict === 'none') return '<p class="note">No billable query jobs in this export.</p>';
+    if (!open) return '<p class="verdict">Your on-demand queries cost about ' + usd(e.eff) + ' for each slot-hour they use.</p><p class="note">Whether Editions would be cheaper for this workload, with cost scenarios for Standard and Enterprise, is in the full report.</p><p style="margin:14px 0 0">' + unlockBtn('Unlock the full report for ' + CONFIG.price) + '</p>';
+    if (e.verdict === 'reserved') return '<p class="verdict">This project already runs on a reservation.</p><p class="note">Its queries used about ' + int(e.resSlotHM) + ' slot-hours a month, roughly ' + usd(m.totalM) + ' at the slot-hour price you entered. Check that figure against the baseline and autoscale limits of your reservation: slots you pay for but never use do not show up in job history.</p>';
+    const V = { likely: ['Editions would likely be cheaper for this workload.', 'An estimated ' + usd(e.saveLow) + ' to ' + usd(e.saveHigh) + ' a month less than on-demand. Test it before committing: move one project to an autoscaling reservation for a week and compare the bill.'], borderline: ['Too close to call from job history alone.', 'Run a one-week test on a single project before changing anything.'], stay: ['Stay on on-demand.', 'Your queries use a lot of compute for each byte they scan, so paying per TiB is the better deal.'], small: ['Stay on on-demand.', 'At this level of spend a reservation would not repay the effort of managing it.'] }[e.verdict];
+    const rg = a => usd(a[0]) + ' to ' + usd(a[2]);
+    return '<p class="verdict">' + V[0] + '</p><p class="note" style="margin-top:0">' + V[1] + '</p><div class="scroll"><table class="tbl"><thead><tr><th>Pricing model</th><th class="r">Estimated cost a month</th></tr></thead><tbody><tr><td>On-demand, as billed today</td><td class="r">' + usd(e.odCostM) + '</td></tr><tr><td>Standard edition with autoscaling, $0.04 a slot-hour</td><td class="r">' + rg(e.std) + '</td></tr><tr><td>Enterprise edition with autoscaling, $0.06 a slot-hour</td><td class="r">' + rg(e.ent) + '</td></tr></tbody></table></div><p class="note">Your on-demand queries used about ' + int(e.odSlotHM) + ' slot-hours a month, so you pay about ' + usd(e.eff) + ' for each one. The autoscaler bills for the slots it provisions, not only the ones your queries use, so each range assumes 1.25 to 2 times the slot-hours consumed. Editions differ in features and limits. Check the edition comparison before you move.</p>';
+  }
+
+  function storageHTML(sm, open, sample) {
+    if (!sm) return '<p class="note" style="margin:0">Add the storage export to check each dataset. It is the second query under Audit your own project.</p>';
+    if (!sm.count) return '<p class="verdict">Every dataset is already on its cheaper billing model.</p><p class="note">Storage costs about ' + usd(sm.cur) + ' a month across ' + sm.ds.length + ' datasets.</p>';
+    const head = '<p class="verdict">Switching ' + sm.count + ' of ' + sm.ds.length + ' datasets would save about ' + usd(sm.save) + ' a month.</p>';
+    if (!open) return head + '<p class="note">Which datasets, and the statement to run for each, are in the full report.</p><p style="margin:14px 0 0">' + unlockBtn('Unlock the full report for ' + CONFIG.price) + '</p>';
+    const rows = sm.ds.map(d => '<tr><td><b>' + esc(d.name) + '</b><br><span class="muted">' + int(d.tables) + ' tables</span></td><td>' + d.model + '</td><td class="r">' + usd(d.cur) + '</td><td class="r">' + usd(d.alt) + '</td><td class="r">' + (d.save ? '<b>' + usd(d.save) + '</b>' : 'none') + '</td><td>' + (d.save ? '<code>ALTER SCHEMA `' + esc(d.name) + "` SET OPTIONS (storage_billing_model = '" + d.to + "');</code>" : d.tt > 0.3 && d.model === 'logical' ? 'Keep as is. Time travel and fail-safe copies are ' + pct(d.tt) + ' of its physical bytes.' : 'Keep as is') + '</td></tr>').join('');
+    return head + '<div class="scroll"><table class="tbl"><thead><tr><th>Dataset</th><th>Billed on</th><th class="r">Cost now</th><th class="r">If switched</th><th class="r">Saving</th><th>What to run</th></tr></thead><tbody>' + rows + '</tbody></table></div><p class="note">Physical billing also charges for time travel and fail-safe copies, which is why datasets that are rebuilt often can cost more on it. A change takes about a day to apply, and you then wait 14 days before the dataset can be switched again.</p>';
+  }
+
+  function render() {
+    const sample = st.mode === 'sample';
+    const comp = sample ? BB.sampleCompute() : st.compute, stor = sample ? BB.sampleStorage() : st.storage;
+    const sm = stor && stor.length ? BB.analyzeStorage(stor, st.S) : null;
+    const m = comp && comp.length ? BB.analyzeCompute(comp, st.S, sm) : null;
+    const open = sample || st.unlocked;
+    model = { m, sm, sample, open };
+    $('stKind').textContent = sample ? 'Sample data from a made-up company' : 'Your project';
+    $('stKind').className = 'eyebrow' + (sample ? '' : ' own');
+    $('toSample').hidden = sample;
+    $('copyMd').hidden = !(open && m);
+    ['driversSec', 'pricingSec'].forEach(id => { $(id).hidden = !m; });
+    if (m) {
+      $('stPeriod').textContent = m.first + ' to ' + m.last + ' · ' + m.days + ' days · ' + int(m.runs) + ' query jobs';
+      $('stDue').textContent = usd(m.totalM);
+      $('stStamp').textContent = m.saveHigh >= 1 ? 'Est. avoidable: ' + usd(m.saveLow) + ' to ' + usd(m.saveHigh) + ' a month' : '';
+      $('stSrc').innerHTML = m.sources.slice(0, 7).map(s => line(s.name, usd(s.costM) + '  ' + pct(s.share))).join('');
+      $('stUsr').innerHTML = m.users.slice(0, 7).map(s => line(/gserviceaccount\.com$/.test(s.name) ? s.name.split('@')[0] + ' (service account)' : s.name, usd(s.costM) + '  ' + pct(s.share))).join('');
+      $('stFacts').innerHTML = [[pct(m.top5Share), 'of spend comes from the top 5 queries'], [int(m.patterns.length), 'query patterns analysed, covering ' + pct(m.coverage) + ' of spend'], [pct(m.cacheRate), 'of jobs were answered from cache for free'], [int(m.failed), 'jobs failed' + (m.failedSlotH >= 1 ? ', using ' + int(m.failedSlotH) + ' slot-hours a month' : '')]].map(x => '<div><b>' + x[0] + '</b><span>' + x[1] + '</span></div>').join('');
+      const list = m.patterns.filter(p => p.costM >= 1).slice(0, 30), maxShare = list.length ? list[0].share || 1 : 1, free = 3;
+      let h = list.slice(0, open ? list.length : free).map((p, i) => driver(p, i, true, maxShare)).join('');
+      if (!open && list.length > free) {
+        const rest = m.patterns.slice(free), high = rest.reduce((a, p) => a + p.saving, 0);
+        h += '<div class="gate"><p><b>' + rest.length + ' more cost drivers</b>, ' + rest.filter(p => p.findings.length).length + ' of them with a fix' + (high >= 1 ? ', worth an estimated ' + usd(high * 0.5) + ' to ' + usd(high) + ' a month' : '') + '.</p>' + unlockBtn('Unlock the full report for ' + CONFIG.price) + '</div>';
+        h += list.slice(free, free + 7).map((p, i) => driver(p, i + free, false, maxShare)).join('');
+      }
+      const hidden = m.patterns.length - (open ? list.length : Math.min(list.length, free + 7));
+      if (hidden > 0) h += '<div class="more">' + int(hidden) + ' more patterns ' + (open ? 'cost under $1 a month each.' : 'are in the full report.') + '</div>';
+      $('drivers').innerHTML = h;
+      $('pricing').innerHTML = pricingHTML(m, open);
+    } else {
+      $('stPeriod').textContent = 'No compute export loaded yet. Add it to see query costs.';
+      $('stDue').textContent = '$0';
+      ['stStamp', 'stSrc', 'stUsr', 'stFacts'].forEach(id => { $(id).textContent = ''; });
+    }
+    $('storage').innerHTML = storageHTML(sm, open, sample);
+  }
+
+  function toMd() {
+    const m = model.m, sm = model.sm, L = ['# BigQuery cost audit', '', 'Period: ' + m.first + ' to ' + m.last + ' (' + m.days + ' days). Query spend at a 30-day rate: ' + usd(m.totalM) + '. Estimated avoidable: ' + usd(m.saveLow) + ' to ' + usd(m.saveHigh) + ' a month.', '', '## Spend by source', '', '| Source | Cost a month | Share |', '| --- | ---: | ---: |'];
+    m.sources.forEach(s => L.push('| ' + s.name + ' | ' + usd(s.costM) + ' | ' + pct(s.share) + ' |'));
+    L.push('', '## Cost drivers', '');
+    m.patterns.filter(p => p.costM >= 1).slice(0, 40).forEach((p, i) => {
+      L.push('### ' + (i + 1) + '. ' + p.title + ': ' + usd(p.costM) + ' a month', '', p.source + ', ' + int(p.runs) + ' runs, about ' + gib(p.avgBytes) + ' a run.' + (p.user ? ' Run by ' + p.user + '.' : ''), '');
+      p.findings.forEach(f => L.push('- **' + f.label + '.** ' + f.why + ' ' + f.fix + (f.saving > 0 ? ' Estimated saving: ' + usd(f.saving) + ' a month.' : '')));
+      if (!p.findings.length) L.push('- No issue found.');
+      if (p.query_text) L.push('', '```sql', p.query_text, '```');
+      L.push('');
+    });
+    const e = m.ed;
+    if (e.odCostM > 0) L.push('## On-demand or Editions', '', 'On-demand today: ' + usd(e.odCostM) + ' a month for about ' + int(e.odSlotHM) + ' slot-hours, or ' + usd(e.eff) + ' a slot-hour. Standard edition estimate: ' + usd(e.std[0]) + ' to ' + usd(e.std[2]) + '. Enterprise edition estimate: ' + usd(e.ent[0]) + ' to ' + usd(e.ent[2]) + '. Verdict: ' + e.verdict + '.', '');
+    if (sm) { L.push('## Storage billing', '', '| Dataset | Billed on | Cost now | If switched | Saving | Statement |', '| --- | --- | ---: | ---: | ---: | --- |'); sm.ds.forEach(d => L.push('| ' + d.name + ' | ' + d.model + ' | ' + usd(d.cur) + ' | ' + usd(d.alt) + ' | ' + (d.save ? usd(d.save) : 'none') + ' | ' + (d.save ? "`ALTER SCHEMA " + d.name + " SET OPTIONS (storage_billing_model = '" + d.to + "');`" : 'keep') + ' |')); L.push(''); }
+    L.push('Estimates for planning. Made with BytesBilled.');
+    return L.join('\n');
+  }
+
+  async function copy(text, btn) {
+    try { await navigator.clipboard.writeText(text); if (btn) { const t = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = t; }, 1400); } }
+    catch (e) { $('txtArea').value = text; $('txtDlg').showModal(); $('txtArea').select(); }
+  }
+  async function loadFiles(files) {
+    const ok = [], bad = [];
+    for (const f of files) {
+      let k = null, parsed = null;
+      try { parsed = BB.parseCSV(await f.text()); k = BB.kind(parsed.headers); } catch (e) { k = null; }
+      if (k && !parsed.rows.length) bad.push(f.name + ' has a header but no rows. Check that the query returned results.');
+      else if (k === 'compute') { st.compute = parsed.rows; ok.push('compute export, ' + parsed.rows.filter(r => r.row_type === 'pattern').length + ' query patterns'); }
+      else if (k === 'storage') { st.storage = parsed.rows; ok.push('storage export, ' + parsed.rows.length + ' datasets'); }
+      else bad.push(f.name + ' is not a BytesBilled export. Run the query from step 1 and save the result as CSV.');
+    }
+    if (ok.length) { if (st.mode === 'sample') { st.mode = 'own'; } render(); $('report').scrollIntoView({ behavior: 'smooth' }); }
+    $('loadMsg').className = bad.length ? 'err' : '';
+    $('loadMsg').textContent = (ok.length ? 'Loaded: ' + ok.join('; ') + '. ' : '') + bad.join(' ');
+  }
+  function showSql() { $('sqlBox').textContent = sqlText(st.tab); $('tabC').setAttribute('aria-pressed', st.tab === 'compute'); $('tabS').setAttribute('aria-pressed', st.tab === 'storage'); }
+  function openUnlock() {
+    $('codeMsg').textContent = '';
+    const a = $('buyLink');
+    if (CONFIG.checkoutUrl) { a.href = CONFIG.checkoutUrl; a.textContent = 'Get an unlock code for ' + CONFIG.price; a.removeAttribute('aria-disabled'); a.style.opacity = ''; $('buyNote').textContent = 'Checkout opens in a new tab.'; }
+    else { a.removeAttribute('href'); a.textContent = 'Checkout opens soon'; a.setAttribute('aria-disabled', 'true'); a.style.opacity = '.5'; $('buyNote').textContent = 'Payment is being connected. Please check back shortly.'; }
+    $('dlg').showModal();
+  }
+
+  function bind() {
+    $('goOwn').addEventListener('click', () => $('own').scrollIntoView({ behavior: 'smooth' }));
+    $('toSample').addEventListener('click', () => { st.mode = 'sample'; render(); });
+    $('copyMd').addEventListener('click', e => copy(toMd(), e.currentTarget));
+    $('copySql').addEventListener('click', e => copy(sqlText(st.tab), e.currentTarget));
+    $('tabC').addEventListener('click', () => { st.tab = 'compute'; showSql(); });
+    $('tabS').addEventListener('click', () => { st.tab = 'storage'; showSql(); });
+    $('region').addEventListener('input', e => { st.region = e.target.value.toLowerCase().replace(/^region-/, '').replace(/[^a-z0-9-]/g, '') || 'us'; showSql(); });
+    $('days').addEventListener('change', e => { st.days = parseInt(e.target.value, 10) || 30; showSql(); });
+    $('fileIn').addEventListener('change', e => { loadFiles([...e.target.files]); e.target.value = ''; });
+    const d = $('drop');
+    ['dragenter', 'dragover'].forEach(t => d.addEventListener(t, e => { e.preventDefault(); d.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => d.addEventListener(t, e => { e.preventDefault(); d.classList.remove('over'); }));
+    d.addEventListener('drop', e => loadFiles([...e.dataTransfer.files]));
+    Object.keys(PRICE).forEach(id => $(id).addEventListener('input', e => { const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0) { st.S[PRICE[id]] = v; render(); } }));
+    document.addEventListener('click', e => {
+      if (e.target.closest('[data-unlock]')) openUnlock();
+      const c = e.target.closest('[data-copy]');
+      if (c && c.previousElementSibling) copy(c.previousElementSibling.textContent, c);
+    });
+    $('dlgClose').addEventListener('click', () => $('dlg').close());
+    $('dlgForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if (BB.hash($('code').value.trim().toUpperCase()) === CONFIG.codeHash) { st.unlocked = true; try { localStorage.setItem('bb_unlocked', '1'); } catch (x) {} $('code').value = ''; $('dlg').close(); render(); }
+      else $('codeMsg').textContent = 'That code did not match. Check it for typos.';
+    });
+    $('txtForm').addEventListener('submit', e => { e.preventDefault(); $('txtDlg').close(); });
+  }
+  function start(d) {
+    if (d && d.S) { Object.assign(st.S, d.S); ['region', 'days', 'tab', 'unlocked', 'compute', 'storage'].forEach(k => { if (d[k] != null) st[k] = d[k]; }); if (d.mode === 'own' && (st.compute || st.storage)) st.mode = 'own'; }
+    try { if (localStorage.getItem('bb_unlocked') === '1') st.unlocked = true; } catch (e) {}
+    $('priceTag').textContent = CONFIG.price;
+    if (CONFIG.contactEmail) { $('tuneCard').hidden = false; $('tuneMail').textContent = CONFIG.contactEmail; $('footMail').textContent = ' Questions: ' + CONFIG.contactEmail; }
+    Object.keys(PRICE).forEach(id => { $(id).value = st.S[PRICE[id]]; });
+    $('region').value = st.region; $('days').value = String(st.days);
+    bind(); showSql(); render();
+  }
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(() => { const s = { S: st.S, region: st.region, days: st.days, tab: st.tab, mode: st.mode, unlocked: st.unlocked }; try { if (JSON.stringify([st.compute, st.storage]).length < 4e5) { s.compute = st.compute; s.storage = st.storage; } } catch (e) {} return s; });
+  if (hot && hot.ready) hot.ready(start); else start(hot && hot.data || {});
+})();
+</script>
+</body>
+</html>

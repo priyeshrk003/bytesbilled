@@ -1,0 +1,61 @@
+# BytesBilled
+
+BytesBilled is a BigQuery cost audit that runs in your browser. You run one read-only query in the BigQuery console, save the result as a CSV file, and drop that file on the page. The page then shows:
+
+- your query spend at a 30-day rate, by source (dbt, Looker Studio, scheduled queries, service accounts and so on) and by person or service account;
+- cost drivers: one row per query pattern, ranked by cost, each with a likely cause, a fix and an estimated saving;
+- an on-demand versus Editions check;
+- a storage billing check: logical versus physical storage cost for each dataset, with the statement to change it.
+
+**App:** https://priyeshrk003.github.io/bytesbilled/ (going live soon)
+
+## Nothing is uploaded
+
+The page reads your CSV file in your own browser tab. It has no backend and sends no data anywhere. After the fonts were moved onto this site, the page makes no requests to outside hosts. You can check this yourself in your browser's developer tools, on the Network tab.
+
+## What the queries read
+
+Both queries are read-only `SELECT` statements against BigQuery's `INFORMATION_SCHEMA` metadata views.
+
+| Query | Reads | Never reads |
+| --- | --- | --- |
+| [`sql/compute.sql`](sql/compute.sql) | Job metadata: which queries ran, who ran them, bytes billed, slot time, labels and the query text of past jobs | The rows in your tables |
+| [`sql/storage.sql`](sql/storage.sql) | Table sizes per dataset, and each dataset's storage billing model | The rows in your tables |
+
+The same two queries are built into `index.html`, and the page fills in your region and look-back period when you copy them from there. [`scripts/check_sql_sync.py`](scripts/check_sql_sync.py) checks that the files in `sql/` still match the page, and a GitHub Actions workflow runs that check on every push.
+
+**Not yet tested live.** The queries have not yet been tested against a live BigQuery project. They were only checked for syntax.
+
+## Roles you need
+
+- Compute export: **BigQuery Resource Viewer** (`roles/bigquery.resourceViewer`) on the project. This lets you see the project's job history.
+- Storage export: **BigQuery Metadata Viewer** (`roles/bigquery.metadataViewer`) on the project.
+
+## How to run an export
+
+1. Open the [BigQuery console](https://console.cloud.google.com/bigquery) and pick your project.
+2. Open [`sql/compute.sql`](sql/compute.sql) and copy the whole query into a new query tab. (Once the app is live, you can also copy it from the page, which fills in the placeholders for you.)
+3. Replace the placeholders:
+   - `{{REGION}}`: your BigQuery region or multi-region, for example `us` or `eu`.
+   - `{{DAYS}}`: how many days of job history to look back, for example `30`.
+4. Click **Run**.
+5. Above the results, click **Save results**, then **CSV (local file)**. The file downloads to your computer.
+6. Optional: do the same with [`sql/storage.sql`](sql/storage.sql) to get the storage check. It only uses `{{REGION}}`.
+7. Open the app and drop the CSV file (or both files) on the page.
+
+Running the queries usually costs a few cents.
+
+## What's in this repo
+
+| Path | What it is |
+| --- | --- |
+| `index.html` | The whole app: one HTML file, no build step |
+| `fonts/` | Martian Mono and Schibsted Grotesk, served from this site, with their SIL Open Font License texts |
+| `sql/compute.sql`, `sql/storage.sql` | The two export queries, copied from the page |
+| `scripts/check_sql_sync.py` | Fails if the `sql/` files drift from the queries in `index.html` |
+| `.github/workflows/sql-sync.yml` | Runs the sync check on push and pull requests |
+| `.nojekyll` | Tells GitHub Pages to serve the files as they are |
+
+## Trademark
+
+BytesBilled is independent and is not affiliated with or endorsed by Google. BigQuery is a trademark of Google LLC.
