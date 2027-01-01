@@ -326,11 +326,11 @@ pre{white-space:pre-wrap;overflow:visible}.stamp{animation:none}
 <dialog id="dlg">
   <form id="dlgForm">
     <h3>Unlock the full report</h3>
-    <p class="muted" style="margin:0">Pay once, get an unlock code by email, enter it here. The code keeps working in this browser.</p>
+    <p class="muted" style="margin:0">Two ways to unlock: pay once and get a code by email, or enter a coupon. Either one keeps working in this browser.</p>
     <a class="btn primary" id="buyLink" target="_blank" rel="noopener" style="justify-content:center"></a>
     <p class="muted" id="buyNote" style="margin:0;font-size:14px"></p>
-    <label for="code" style="font-weight:700">Have a code?</label>
-    <input id="code" autocomplete="off" spellcheck="false" placeholder="BB-XXXX-XXXX-XXXX">
+    <label for="code" style="font-weight:700">Have a code or a coupon?</label>
+    <input id="code" autocomplete="off" spellcheck="false" placeholder="Unlock code or coupon">
     <p id="codeMsg" role="status"></p>
     <div class="dl-row"><button class="btn" type="button" id="dlgClose">Close</button><button class="btn primary" type="submit">Unlock</button></div>
   </form>
@@ -677,7 +677,7 @@ const BB = (() => {
 
 <script>
 (() => {
-  const CONFIG = { price: '$99', checkoutUrl: 'https://priyeshk22.gumroad.com/l/bytesbilled', contactEmail: '', codeHash: 4126590221050403 };
+  const CONFIG = { price: '$99', checkoutUrl: 'https://priyeshk22.gumroad.com/l/bytesbilled', contactEmail: '', codeHashes: [4126590221050403, 4074392756614571] };
   const $ = id => document.getElementById(id);
   const FRAMED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -832,8 +832,8 @@ const BB = (() => {
     $('dlgClose').addEventListener('click', () => $('dlg').close());
     $('dlgForm').addEventListener('submit', e => {
       e.preventDefault();
-      if (BB.hash($('code').value.trim().toUpperCase()) === CONFIG.codeHash) { st.unlocked = true; try { localStorage.setItem('bb_unlocked', '1'); } catch (x) {} $('code').value = ''; $('dlg').close(); render(); }
-      else $('codeMsg').textContent = 'That code did not match. Check it for typos.';
+      if (CONFIG.codeHashes.includes(BB.hash($('code').value.trim().toUpperCase()))) { st.unlocked = true; try { localStorage.setItem('bb_unlocked', '1'); } catch (x) {} $('code').value = ''; $('dlg').close(); render(); }
+      else $('codeMsg').textContent = 'That code or coupon did not match. Check it for typos.';
     });
     $('txtForm').addEventListener('submit', e => { e.preventDefault(); $('txtDlg').close(); });
   }
