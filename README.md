@@ -1,6 +1,6 @@
 # BytesBilled
 
-BytesBilled is a BigQuery cost audit that runs in your browser. You run one read-only query in the BigQuery console, save the result as a CSV file, and drop that file on the page. The page then shows:
+BytesBilled is a BigQuery cost audit that runs in your browser. You run one read-only query in the BigQuery console, copy the results (or save them as a CSV file), and paste them on the page. The page then shows:
 
 - your query spend at a 30-day rate, by source (dbt, Looker Studio, scheduled queries, service accounts and so on) and by person or service account;
 - cost drivers: one row per query pattern, ranked by cost, each with a likely cause, a fix and an estimated saving;
@@ -11,7 +11,7 @@ BytesBilled is a BigQuery cost audit that runs in your browser. You run one read
 
 ## Nothing is uploaded
 
-The page reads your CSV file in your own browser tab. It has no backend and sends no data anywhere. After the fonts were moved onto this site, the page makes no requests to outside hosts. You can check this yourself in your browser's developer tools, on the Network tab.
+The page reads your results in your own browser tab. It has no backend and sends no data anywhere. After the fonts were moved onto this site, the page makes no requests to outside hosts. You can check this yourself in your browser's developer tools, on the Network tab.
 
 ## What the queries read
 
@@ -33,15 +33,16 @@ The same two queries are built into `index.html`, and the page fills in your reg
 
 ## How to run an export
 
-1. Open the [BigQuery console](https://console.cloud.google.com/bigquery) and pick your project.
-2. Open [`sql/compute.sql`](sql/compute.sql) and copy the whole query into a new query tab. (Once the app is live, you can also copy it from the page, which fills in the placeholders for you.)
-3. Replace the placeholders:
-   - `{{REGION}}`: your BigQuery region or multi-region, for example `us` or `eu`.
-   - `{{DAYS}}`: how many days of job history to look back, for example `30`.
-4. Click **Run**.
-5. Above the results, click **Save results**, then **CSV (local file)**. The file downloads to your computer.
-6. Optional: do the same with [`sql/storage.sql`](sql/storage.sql) to get the storage check. It only uses `{{REGION}}`.
-7. Open the app and drop the CSV file (or both files) on the page.
+1. On the [app page](https://priyeshrk003.github.io/bytesbilled/), click **Copy query and open BigQuery**. It uses the `us` region and the last 30 days; click **Change** first if your data is elsewhere.
+2. Pick your project, paste the query into a new query tab and click **Run**.
+3. Click **Save results**, then **Copy to clipboard**.
+4. Go back to the page and press Ctrl+V or ⌘V.
+
+If the results are too big for the clipboard, choose **CSV (local file)** instead and drop the file on the page. For the optional storage check, pick **Storage export** on the page and repeat the steps.
+
+You can also take the queries from [`sql/`](sql/). Replace `{{REGION}}` (for example `us` or `eu`) and, in the compute query, `{{DAYS}}` (for example `30`).
+
+The compute query returns the 500 most expensive query patterns, which keeps the results small enough to copy. Totals still cover every job.
 
 Running the queries usually costs a few cents.
 
@@ -56,6 +57,10 @@ Running the queries usually costs a few cents.
 | `.github/workflows/sql-sync.yml` | Runs the sync check on push and pull requests |
 | `.nojekyll` | Tells GitHub Pages to serve the files as they are |
 | `assets/cover.png` | The image used for link previews and the store listing |
+
+## Unlock links
+
+A link such as `https://priyeshrk003.github.io/bytesbilled/#unlock=CODE` unlocks the full report in that browser, including in a tab that is already open. The part after `#` is not sent to the server, and the page removes it from the address bar.
 
 ## Publishing changes
 
