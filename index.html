@@ -54,6 +54,17 @@ button,input,select{font:inherit;color:inherit}
 .cta{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .cta span{font-size:14px;color:var(--muted)}
 .hint{margin:12px 0 0;font-size:14px;color:var(--muted)}
+.next{margin:14px 0 0;padding:14px 16px;background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--good);max-width:62ch}
+.next p{margin:0 0 10px}
+.next p:last-child{margin:0}
+.next .btn{padding:8px 14px}
+#heroMsg{margin:12px 0 0;font-weight:500;max-width:62ch}
+#heroMsg:empty{display:none}
+#heroMsg.err{color:var(--crit)}
+#regionTop{margin:10px 0 0}
+.codeline{margin:14px 0 0;font-size:15px}
+.codeline .lnk{font-size:15px;font-weight:700}
+.codeline b{color:var(--good)}
 .lnk.code{margin-left:12px;padding:10px 0}
 .lnk{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer}
 </style>
@@ -68,7 +79,16 @@ button,input,select{font:inherit;color:inherit}
     <a class="btn primary" id="goOwn" data-run="compute" href="https://console.cloud.google.com/bigquery" target="_blank" rel="noopener">Copy query and open BigQuery</a>
     <span><span id="runWith"></span> <button class="lnk" id="changeRun" type="button">Change</button></span>
   </div>
-  <p class="hint">Paste the query, run it, then bring the results back here. A sample audit is below.</p>
+  <p class="hint" id="heroHint">Paste the query, run it, then bring the results back here. A sample audit is below.</p>
+  <div class="next" id="heroNext" hidden>
+    <p><b>Query copied.</b> In BigQuery: paste it, click Run, then click Save results and copy the results to the clipboard. If there is no copy option, download the CSV instead.</p>
+    <p>Then come back to this tab and press Ctrl+V or ⌘V, or use a button:</p>
+    <p class="cta"><button class="btn primary" id="pasteTop" type="button">Paste my results</button><label class="btn" for="fileIn">Choose a CSV file</label></p>
+  </div>
+  <p id="heroMsg" role="status"></p>
+  <p id="regionTop" hidden><button class="btn" id="swapTop" type="button"></button></p>
+  <p class="codeline" id="codeLine">Have a code or a coupon? <button class="lnk" type="button" data-unlock>Enter it here</button></p>
+  <p class="codeline" id="codeDone" hidden><b>Unlocked.</b> Full reports are open in this browser.</p>
 </section>
 
 <style>
@@ -223,7 +243,7 @@ details.opt summary{cursor:pointer;color:var(--accent);font-weight:500}
   <p class="sub">Both queries read metadata only: job history and table sizes. They never read the rows in your tables, and the result is processed in this tab. Running them usually costs a few cents.</p>
   <div class="steps">
     <div class="step"><b class="n">1</b><p><strong>Copy the query and open BigQuery.</strong> It looks at the US region and the last 30 days unless you change that below. The compute export needs the BigQuery Resource Viewer role; the storage export needs BigQuery Metadata Viewer.</p></div>
-    <div class="step"><b class="n">2</b><p><strong>Paste it and click Run.</strong> Then choose Save results and pick Copy to clipboard.</p></div>
+    <div class="step"><b class="n">2</b><p><strong>Paste it and click Run.</strong> Then click Save results and copy the results to the clipboard. If there is no copy option, download the CSV instead.</p></div>
     <div class="step"><b class="n">3</b><p><strong>Come back and paste.</strong> Press Ctrl+V or ⌘V anywhere on this page. If the results are too big to copy, save them as CSV and drop the file instead. The storage export is optional and works the same way.</p></div>
   </div>
   <div class="ctl">
@@ -241,7 +261,10 @@ details.opt summary{cursor:pointer;color:var(--accent);font-weight:500}
     <a class="btn primary" id="copySql" data-run="tab" href="https://console.cloud.google.com/bigquery" target="_blank" rel="noopener">Copy query and open BigQuery</a>
     <button class="btn" id="copyOnly" type="button">Copy only</button>
   </div>
-  <pre id="sqlBox" tabindex="0"></pre>
+  <details class="opt" id="sqlWrap">
+    <summary>See the query</summary>
+    <pre id="sqlBox" tabindex="0"></pre>
+  </details>
   <p class="note">These queries are new. If BigQuery returns an error, <a href="https://github.com/priyeshrk003/bytesbilled/issues">report it on GitHub</a> and include the message.</p>
   <label class="drop" id="drop" for="fileIn">
     <b>Paste your results here with Ctrl+V or ⌘V</b>
@@ -315,7 +338,7 @@ dialog textarea{height:240px}
 .note a,footer a,.faq a{color:var(--accent)}
 @media print{
 html:root{--bg:#fff!important;--paper:#fff!important;--ink:#101c30!important;--muted:#566380!important;--line:#b9c1d1!important;--accent:#2445d4!important;--tint:#eef1f6!important;--crit:#bf2d25!important;--warn:#946000!important;--good:#13704a!important;color-scheme:light}
-.mast .tag,.hero .lede,.hero .cta,#own,#buy,.faq,.tools,.cue,.cp,.gate,.offer,dialog{display:none!important}
+.mast .tag,.hero .lede,.hero .cta,.hero .hint,.hero .next,.hero .codeline,#heroMsg,#regionTop,#unlockMsg,#own,#buy,.faq,.tools,.cue,.cp,.gate,.offer,dialog{display:none!important}
 .hero{padding-top:0;padding-bottom:12px}.hero h1{font-size:26px}
 .sec{padding-top:22px}.drv,.card,.facts{break-inside:avoid}
 pre{white-space:pre-wrap;overflow:visible}.stamp{animation:none}
@@ -334,7 +357,7 @@ pre{white-space:pre-wrap;overflow:visible}.stamp{animation:none}
 
 <dialog id="dlg">
   <form id="dlgForm">
-    <h3>Enter your code</h3>
+    <h3>Enter your code or coupon</h3>
     <label for="code" class="muted">Paste the code from your receipt, or a coupon. It keeps working in this browser.</label>
     <input id="code" autocomplete="off" spellcheck="false" placeholder="Unlock code or coupon">
     <p id="codeMsg" role="status"></p>
@@ -708,7 +731,7 @@ const BB = (() => {
   const line = (name, val) => '<div class="ln"><span>' + esc(name) + '</span><i></i><b>' + esc(val) + '</b></div>';
   const pre = text => text ? '<pre>' + esc(text) + '</pre><button class="cp" type="button" data-copy>Copy</button>' : '';
   const BUY = 'Get the full report for ' + CONFIG.price;
-  const unlockBtn = () => '<a class="btn primary" href="' + esc(CONFIG.checkoutUrl) + '" target="_blank" rel="noopener">' + esc(BUY) + '</a> <button class="lnk code" type="button" data-unlock>I have a code</button>';
+  const unlockBtn = () => '<a class="btn primary" href="' + esc(CONFIG.checkoutUrl) + '" target="_blank" rel="noopener">' + esc(BUY) + '</a> <button class="lnk code" type="button" data-unlock>I have a code or coupon</button>';
 
   function driver(p, i, open, maxShare) {
     const f = p.findings[0], rk = String(i + 1).padStart(2, '0');
@@ -751,6 +774,8 @@ const BB = (() => {
     $('stKind').textContent = sample ? 'Sample data from a made-up company' : 'Your project';
     $('stKind').className = 'eyebrow' + (sample ? '' : ' own');
     $('toSample').hidden = sample;
+    $('buy').hidden = st.unlocked;
+    $('codeLine').hidden = st.unlocked; $('codeDone').hidden = !st.unlocked || !$('unlockMsg').hidden;
     $('copyMd').hidden = !(open && m);
     $('printBtn').hidden = !(open && m) || FRAMED;
     const offer = $('tuneOffer');
@@ -764,14 +789,16 @@ const BB = (() => {
       $('stUsr').innerHTML = m.users.slice(0, 7).map(s => line(/gserviceaccount\.com$/.test(s.name) ? s.name.split('@')[0] + ' (service account)' : s.name, usd(s.costM) + '  ' + pct(s.share))).join('');
       $('stFacts').innerHTML = [[pct(m.top5Share), 'of spend comes from the top 5 queries'], [int(m.patterns.length), 'query patterns analysed, covering ' + pct(m.coverage) + ' of spend'], [pct(m.cacheRate), 'of jobs were answered from cache for free'], [int(m.failed), 'jobs failed' + (m.failedSlotH >= 1 ? ', using ' + int(m.failedSlotH) + ' slot-hours a month' : '')]].map(x => '<div><b>' + x[0] + '</b><span>' + x[1] + '</span></div>').join('');
       const list = m.patterns.filter(p => p.costM >= 1).slice(0, 30), maxShare = list.length ? list[0].share || 1 : 1, free = 3;
-      let h = list.slice(0, open ? list.length : free).map((p, i) => driver(p, i, true, maxShare)).join('');
+      const few = sample && !st.showAll && list.length > 5; // the sample stays short until asked for the rest
+      let h = list.slice(0, few ? 5 : open ? list.length : free).map((p, i) => driver(p, i, true, maxShare)).join('');
+      if (few) h += '<div class="more"><button class="lnk" type="button" data-show-all>Show all ' + list.length + ' cost drivers in the sample</button></div>';
       if (!open && list.length > free) {
         const rest = m.patterns.slice(free), high = rest.reduce((a, p) => a + p.saving, 0);
         h += '<div class="gate"><p><b>' + rest.length + ' more cost drivers</b>, ' + rest.filter(p => p.findings.length).length + ' of them with a fix' + (high >= 1 ? ', worth an estimated ' + usd(high * 0.5) + ' to ' + usd(high) + ' a month' : '') + '.</p>' + unlockBtn() + '</div>';
         h += list.slice(free, free + 7).map((p, i) => driver(p, i + free, false, maxShare)).join('');
       }
       const hidden = m.patterns.length - (open ? list.length : Math.min(list.length, free + 7));
-      if (hidden > 0) h += '<div class="more">' + int(hidden) + ' more patterns ' + (open ? 'cost under $1 a month each.' : 'are in the full report.') + '</div>';
+      if (hidden > 0 && !few) h += '<div class="more">' + int(hidden) + ' more patterns ' + (open ? 'cost under $1 a month each.' : 'are in the full report.') + '</div>';
       $('drivers').innerHTML = h;
       $('pricing').innerHTML = pricingHTML(m, open);
     } else {
@@ -820,12 +847,13 @@ const BB = (() => {
     if (cut) bad.push('These results look incomplete, so the totals may be too low. Save them as CSV and drop the file here instead.');
     if (ok.length) { if (st.mode === 'sample') { st.mode = 'own'; } render(); }
     say((ok.length ? 'Loaded: ' + ok.join('; ') + '. ' : '') + bad.join(' '), bad.length > 0);
-    $('regionHelp').hidden = !empty;
-    $('swapRegion').textContent = 'Switch the query to ' + otherRegion().toUpperCase();
-    (ok.length && !bad.length ? $('report') : $('loadMsg')).scrollIntoView({ behavior: 'smooth', block: ok.length && !bad.length ? 'start' : 'center' });
+    $('regionHelp').hidden = $('regionTop').hidden = !empty;
+    $('swapRegion').textContent = $('swapTop').textContent = 'Switch the query to ' + otherRegion().toUpperCase();
+    const atTop = window.scrollY < $('report').offsetTop; // still on the first screen: keep the message there
+    (ok.length && !bad.length ? $('report') : atTop ? $('heroMsg') : $('loadMsg')).scrollIntoView({ behavior: 'smooth', block: ok.length && !bad.length ? 'start' : 'center' });
   }
   const otherRegion = () => st.region === 'us' ? 'eu' : 'us';
-  function say(text, err) { $('loadMsg').className = err ? 'err' : ''; $('loadMsg').textContent = text; }
+  function say(text, err) { ['loadMsg', 'heroMsg'].forEach(id => { $(id).className = err ? 'err' : ''; $(id).textContent = text; }); }
   // Copies before the new tab takes focus. The async clipboard API can lose that race, so it is not used here.
   function copyNow(text) {
     const t = document.createElement('textarea');
@@ -838,9 +866,11 @@ const BB = (() => {
     if (e.currentTarget.dataset.run === 'compute') { st.tab = 'compute'; showSql(); }
     const text = sqlText(st.tab);
     if (!copyNow(text)) { e.preventDefault(); copy(text); return; }
-    $('regionHelp').hidden = true;
+    $('regionHelp').hidden = $('regionTop').hidden = true;
     say('Query copied. Paste it in BigQuery, click Run, copy the results, then come back and paste them here.');
-    $('drop').scrollIntoView({ block: 'center' });
+    // From the button at the top, the next steps appear under it. The page does not jump away.
+    if (e.currentTarget.id === 'goOwn') { $('heroHint').hidden = true; $('heroNext').hidden = false; $('heroMsg').textContent = ''; }
+    else $('drop').scrollIntoView({ block: 'center' });
   }
   async function pasteClick() {
     let text = '';
@@ -854,7 +884,7 @@ const BB = (() => {
     st.unlocked = true;
     if ($('dlg').open) $('dlg').close();
     render();
-    $('unlockMsg').hidden = false; $('unlockMsg').textContent = msg;
+    $('unlockMsg').hidden = false; $('unlockMsg').textContent = msg; $('codeDone').hidden = true;
   }
   function saveUnlock() { try { localStorage.setItem('bb_unlocked', '1'); } catch (e) {} }
   function unlockFromLink() {
@@ -875,7 +905,10 @@ const BB = (() => {
     document.querySelectorAll('[data-run]').forEach(a => a.addEventListener('click', runIn));
     $('changeRun').addEventListener('click', () => { $('own').scrollIntoView({ behavior: 'smooth' }); $('region').focus({ preventScroll: true }); });
     $('pasteBtn').addEventListener('click', pasteClick);
-    $('swapRegion').addEventListener('click', () => { st.region = otherRegion(); $('region').value = st.region; showSql(); $('regionHelp').hidden = true; say('The query now looks at ' + st.region.toUpperCase() + '. Copy it and run it again.'); $('copySql').focus(); });
+    $('pasteTop').addEventListener('click', pasteClick);
+    const swap = e => { st.region = otherRegion(); $('region').value = st.region; showSql(); $('regionHelp').hidden = $('regionTop').hidden = true; say('The query now looks at ' + st.region.toUpperCase() + '. Copy it and run it again.'); $(e.currentTarget.id === 'swapTop' ? 'goOwn' : 'copySql').focus(); };
+    $('swapRegion').addEventListener('click', swap);
+    $('swapTop').addEventListener('click', swap);
     document.addEventListener('paste', e => {
       if (e.target.closest && e.target.closest('input,textarea,select,dialog')) return;
       const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
@@ -900,6 +933,7 @@ const BB = (() => {
     Object.keys(PRICE).forEach(id => $(id).addEventListener('input', e => { const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0) { st.S[PRICE[id]] = v; render(); } }));
     document.addEventListener('click', e => {
       if (e.target.closest('[data-unlock]')) openUnlock();
+      if (e.target.closest('[data-show-all]')) { st.showAll = true; render(); }
       const c = e.target.closest('[data-copy]');
       if (c && c.previousElementSibling) copy(c.previousElementSibling.textContent, c);
     });

@@ -35,10 +35,10 @@ The same two queries are built into `index.html`, and the page fills in your reg
 
 1. On the [app page](https://priyeshrk003.github.io/bytesbilled/), click **Copy query and open BigQuery**. It uses the `us` region and the last 30 days; click **Change** first if your data is elsewhere.
 2. Pick your project, paste the query into a new query tab and click **Run**.
-3. Click **Save results**, then **Copy to clipboard**.
-4. Go back to the page and press Ctrl+V or ⌘V.
+3. Click **Save results** and copy the results to the clipboard. If there is no copy option, download the CSV instead.
+4. Go back to the page and press Ctrl+V or ⌘V, or press **Paste my results**. For a CSV, press **Choose a CSV file** or drop it on the page.
 
-If the results are too big for the clipboard, choose **CSV (local file)** instead and drop the file on the page. For the optional storage check, pick **Storage export** on the page and repeat the steps.
+If the results are too big for the clipboard, download the CSV and drop the file on the page. For the optional storage check, pick **Storage export** on the page and repeat the steps.
 
 You can also take the queries from [`sql/`](sql/). Replace `{{REGION}}` (for example `us` or `eu`) and, in the compute query, `{{DAYS}}` (for example `30`).
 
