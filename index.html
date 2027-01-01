@@ -679,6 +679,7 @@ const BB = (() => {
 (() => {
   const CONFIG = { price: '$99', checkoutUrl: 'https://priyeshk22.gumroad.com/l/bytesbilled', contactEmail: '', codeHash: 4126590221050403 };
   const $ = id => document.getElementById(id);
+  const FRAMED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const usd = BB.usd, gib = BB.gib, pct = x => Math.round(x * 100) + '%', int = x => Math.round(x).toLocaleString('en-US');
   const PRICE = { pOd: 'odPerTib', pSlot: 'slotHr', pAl: 'alGib', pLl: 'llGib', pAp: 'apGib', pLp: 'lpGib' };
@@ -732,7 +733,7 @@ const BB = (() => {
     $('stKind').className = 'eyebrow' + (sample ? '' : ' own');
     $('toSample').hidden = sample;
     $('copyMd').hidden = !(open && m);
-    $('printBtn').hidden = !(open && m) || !!window.claude;
+    $('printBtn').hidden = !(open && m) || FRAMED;
     const offer = $('tuneOffer');
     if (!sample && m && m.saveHigh >= 1000 && CONFIG.contactEmail) { offer.hidden = false; offer.textContent = 'This report shows about ' + usd(m.saveLow) + ' to ' + usd(m.saveHigh) + ' a month avoidable. Want the fixes made for you at a fixed fee? Write to ' + CONFIG.contactEmail + '.'; } else offer.hidden = true;
     ['driversSec', 'pricingSec'].forEach(id => { $(id).hidden = !m; });

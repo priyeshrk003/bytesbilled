@@ -7,7 +7,7 @@ BytesBilled is a BigQuery cost audit that runs in your browser. You run one read
 - an on-demand versus Editions check;
 - a storage billing check: logical versus physical storage cost for each dataset, with the statement to change it.
 
-**App:** https://priyeshrk003.github.io/bytesbilled/ (going live soon)
+**App:** https://priyeshrk003.github.io/bytesbilled/
 
 ## Nothing is uploaded
 
@@ -55,6 +55,17 @@ Running the queries usually costs a few cents.
 | `scripts/check_sql_sync.py` | Fails if the `sql/` files drift from the queries in `index.html` |
 | `.github/workflows/sql-sync.yml` | Runs the sync check on push and pull requests |
 | `.nojekyll` | Tells GitHub Pages to serve the files as they are |
+| `assets/cover.png` | The image used for link previews and the store listing |
+
+## Publishing changes
+
+The site is served by GitHub Pages from the `gh-pages` branch. After a change lands on `main`, publish it with:
+
+```
+git push origin main:gh-pages
+```
+
+To publish straight from `main` instead, open the repository's Settings, then Pages, and set the branch to `main`.
 
 ## Trademark
 
