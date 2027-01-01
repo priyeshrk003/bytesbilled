@@ -54,6 +54,7 @@ button,input,select{font:inherit;color:inherit}
 .cta{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .cta span{font-size:14px;color:var(--muted)}
 .hint{margin:12px 0 0;font-size:14px;color:var(--muted)}
+.lnk.code{margin-left:12px;padding:10px 0}
 .lnk{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer}
 </style>
 <header class="mast wrap">
@@ -72,7 +73,7 @@ button,input,select{font:inherit;color:inherit}
 
 <style>
 #unlockMsg{font-weight:700;color:var(--good);margin-top:0;margin-bottom:16px}
-.stmt{background:var(--paper);border:1px solid var(--line);border-top:3px solid var(--ink);padding:24px}
+.stmt{overflow-x:clip;background:var(--paper);border:1px solid var(--line);border-top:3px solid var(--ink);padding:24px}
 .stmt-top{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start;border-bottom:2px dashed var(--line);padding-bottom:20px}
 .eyebrow{display:inline-block;font:500 11px var(--num);text-transform:uppercase;letter-spacing:.06em;padding:3px 8px;border:1px solid var(--warn);color:var(--warn);border-radius:2px;margin-bottom:10px}
 .eyebrow.own{border-color:var(--good);color:var(--good)}
@@ -287,7 +288,7 @@ details.opt summary{cursor:pointer;color:var(--accent);font-weight:500}
         <li>The whole report as Markdown for your wiki or a ticket</li>
         <li>Works for every export you load in this browser</li>
       </ul>
-      <button class="btn primary" type="button" data-unlock>Unlock the full report</button>
+      <div id="buyCta"></div>
     </div>
     <div class="card" id="tuneCard" hidden>
       <h3>Want it fixed for you?</h3>
@@ -322,8 +323,8 @@ pre{white-space:pre-wrap;overflow:visible}.stamp{animation:none}
 </style>
 <section class="wrap sec faq">
   <h2>Questions</h2>
-  <details><summary>Where does my data go?</summary><p>Nowhere. The page parses your CSV in the browser and makes no network requests with it. You can check this yourself: open your browser's developer tools, watch the Network tab, and drop the file.</p></details>
-  <details><summary>What does the export contain?</summary><p>Aggregates per query pattern: run counts, bytes billed, slot time, the tables referenced and the first 500 characters of one example query. The storage export contains byte totals per dataset. No table rows are read.</p></details>
+  <details><summary>Where does my data go?</summary><p>Nowhere. The page reads your results in the browser and makes no network requests with them. You can check this yourself: open your browser's developer tools, watch the Network tab, and paste your results.</p></details>
+  <details><summary>What does the export contain?</summary><p>Aggregates per query pattern: run counts, bytes billed, slot time, the tables referenced, the first 500 characters of one example query, and the email addresses of the people and service accounts that ran the queries. Query text can include values typed into a query, so look through the export before you share it with anyone. The storage export contains byte totals per dataset. No table rows are read.</p></details>
   <details><summary>How accurate are the numbers?</summary><p>Spend is calculated from the bytes and slot time BigQuery recorded, at the prices you set. Savings are estimates built on stated assumptions, shown under Prices and assumptions. Your invoice is the source of truth.</p></details>
   <details><summary>Does this work with reservations?</summary><p>Yes. Jobs that ran on a reservation are costed by slot time at the slot-hour price you enter. Jobs that ran on-demand are costed by bytes billed.</p></details>
   <details><summary>Can I read the code?</summary><p>Yes. The page is a single HTML file, and it is public on <a href="https://github.com/priyeshrk003/bytesbilled">GitHub</a> together with both queries, so you can check what the queries read before you run them.</p></details>
@@ -333,11 +334,8 @@ pre{white-space:pre-wrap;overflow:visible}.stamp{animation:none}
 
 <dialog id="dlg">
   <form id="dlgForm">
-    <h3>Unlock the full report</h3>
-    <p class="muted" style="margin:0">Two ways to unlock: pay once and get a code by email, or enter a coupon. Either one keeps working in this browser.</p>
-    <a class="btn primary" id="buyLink" target="_blank" rel="noopener" style="justify-content:center"></a>
-    <p class="muted" id="buyNote" style="margin:0;font-size:14px"></p>
-    <label for="code" style="font-weight:700">Have a code or a coupon?</label>
+    <h3>Enter your code</h3>
+    <label for="code" class="muted">Paste the code from your receipt, or a coupon. It keeps working in this browser.</label>
     <input id="code" autocomplete="off" spellcheck="false" placeholder="Unlock code or coupon">
     <p id="codeMsg" role="status"></p>
     <div class="dl-row"><button class="btn" type="button" id="dlgClose">Close</button><button class="btn primary" type="submit">Unlock</button></div>
@@ -532,6 +530,7 @@ const BB = (() => {
     return 4294967296 * (2097151 & h2) + (h1 >>> 0);
   }
 
+  const COLS = ['row_type', 'item', 'runs', 'users', 'od_bytes', 'slot_ms', 'res_slot_ms', 'cache_hits', 'failed_runs', 'failed_slot_ms', 'active_days', 'first_day', 'last_day', 'median_ms', 'max_bytes', 'statement_type', 'src', 'top_user', 'tables', 'query_text'];
   function parseJSON(text) {
     let list;
     try { list = JSON.parse(text); } catch (e) { list = text.split('\n').filter(l => l.trim()).map(l => JSON.parse(l)); }
@@ -556,6 +555,7 @@ const BB = (() => {
     if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
     const clean = rows.filter(r => r.some(v => v !== ''));
     if (!clean.length) return { headers: [], rows: [] };
+    if (clean[0].length === COLS.length && ['pattern', 'total', 'source', 'user'].includes(clean[0][0])) clean.unshift(COLS); // copied without the header row
     const headers = clean[0].map(h => h.trim().toLowerCase());
     return { headers, rows: clean.slice(1).map(r => { const o = {}; headers.forEach((h, i) => { o[h] = r[i] === undefined ? '' : r[i]; }); return o; }) };
   }
@@ -695,7 +695,7 @@ const BB = (() => {
 
 <script>
 (() => {
-  const CONFIG = { price: '$99', checkoutUrl: 'https://priyeshrk03.gumroad.com/l/bytesbilled', contactEmail: '', codeHashes: [4126590221050403, 4074392756614571] };
+  const CONFIG = { price: '$99', checkoutUrl: 'https://priyeshrk03.gumroad.com/l/bytesbilled?wanted=true', contactEmail: '', codeHashes: [4126590221050403, 4074392756614571] };
   const $ = id => document.getElementById(id);
   const FRAMED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -707,7 +707,8 @@ const BB = (() => {
   const sqlText = which => $(which === 'storage' ? 'sqlStorage' : 'sqlCompute').textContent.trim().replace(/\{\{REGION\}\}/g, st.region).replace(/\{\{DAYS\}\}/g, st.days);
   const line = (name, val) => '<div class="ln"><span>' + esc(name) + '</span><i></i><b>' + esc(val) + '</b></div>';
   const pre = text => text ? '<pre>' + esc(text) + '</pre><button class="cp" type="button" data-copy>Copy</button>' : '';
-  const unlockBtn = label => '<button class="btn primary" type="button" data-unlock>' + esc(label) + '</button>';
+  const BUY = 'Get the full report for ' + CONFIG.price;
+  const unlockBtn = () => '<a class="btn primary" href="' + esc(CONFIG.checkoutUrl) + '" target="_blank" rel="noopener">' + esc(BUY) + '</a> <button class="lnk code" type="button" data-unlock>I have a code</button>';
 
   function driver(p, i, open, maxShare) {
     const f = p.findings[0], rk = String(i + 1).padStart(2, '0');
@@ -724,7 +725,7 @@ const BB = (() => {
   function pricingHTML(m, open) {
     const e = m.ed;
     if (e.verdict === 'none') return '<p class="note">No billable query jobs in this export.</p>';
-    if (!open) return '<p class="verdict">Your on-demand queries cost about ' + usd(e.eff) + ' for each slot-hour they use.</p><p class="note">Whether Editions would be cheaper for this workload, with cost scenarios for Standard and Enterprise, is in the full report.</p><p style="margin:14px 0 0">' + unlockBtn('Unlock the full report for ' + CONFIG.price) + '</p>';
+    if (!open) return '<p class="verdict">Your on-demand queries cost about ' + usd(e.eff) + ' for each slot-hour they use.</p><p class="note">Whether Editions would be cheaper for this workload, with cost scenarios for Standard and Enterprise, is in the full report.</p><p style="margin:14px 0 0">' + unlockBtn() + '</p>';
     if (e.verdict === 'reserved') return '<p class="verdict">This project already runs on a reservation.</p><p class="note">Its queries used about ' + int(e.resSlotHM) + ' slot-hours a month, roughly ' + usd(m.totalM) + ' at the slot-hour price you entered. Check that figure against the baseline and autoscale limits of your reservation: slots you pay for but never use do not show up in job history.</p>';
     const V = { likely: ['Editions would likely be cheaper for this workload.', 'An estimated ' + usd(e.saveLow) + ' to ' + usd(e.saveHigh) + ' a month less than on-demand. Test it before committing: move one project to an autoscaling reservation for a week and compare the bill.'], borderline: ['Too close to call from job history alone.', 'Run a one-week test on a single project before changing anything.'], stay: ['Stay on on-demand.', 'Your queries use a lot of compute for each byte they scan, so paying per TiB is the better deal.'], small: ['Stay on on-demand.', 'At this level of spend a reservation would not repay the effort of managing it.'] }[e.verdict];
     const rg = a => usd(a[0]) + ' to ' + usd(a[2]);
@@ -735,7 +736,7 @@ const BB = (() => {
     if (!sm) return '<p class="note" style="margin:0">Add the storage export to check each dataset. It is the second query under Audit your own project.</p>';
     if (!sm.count) return '<p class="verdict">Every dataset is already on its cheaper billing model.</p><p class="note">Storage costs about ' + usd(sm.cur) + ' a month across ' + sm.ds.length + ' datasets.</p>';
     const head = '<p class="verdict">Switching ' + sm.count + ' of ' + sm.ds.length + ' datasets would save about ' + usd(sm.save) + ' a month.</p>';
-    if (!open) return head + '<p class="note">Which datasets, and the statement to run for each, are in the full report.</p><p style="margin:14px 0 0">' + unlockBtn('Unlock the full report for ' + CONFIG.price) + '</p>';
+    if (!open) return head + '<p class="note">Which datasets, and the statement to run for each, are in the full report.</p><p style="margin:14px 0 0">' + unlockBtn() + '</p>';
     const rows = sm.ds.map(d => '<tr><td><b>' + esc(d.name) + '</b><br><span class="muted">' + int(d.tables) + ' tables</span></td><td>' + d.model + '</td><td class="r">' + usd(d.cur) + '</td><td class="r">' + usd(d.alt) + '</td><td class="r">' + (d.save ? '<b>' + usd(d.save) + '</b>' : 'none') + '</td><td>' + (d.save ? '<code>ALTER SCHEMA `' + esc(d.name) + "` SET OPTIONS (storage_billing_model = '" + d.to + "');</code>" : d.tt > 0.3 && d.model === 'logical' ? 'Keep as is. Time travel and fail-safe copies are ' + pct(d.tt) + ' of its physical bytes.' : 'Keep as is') + '</td></tr>').join('');
     return head + '<div class="scroll"><table class="tbl"><thead><tr><th>Dataset</th><th>Billed on</th><th class="r">Cost now</th><th class="r">If switched</th><th class="r">Saving</th><th>What to run</th></tr></thead><tbody>' + rows + '</tbody></table></div><p class="note">Physical billing also charges for time travel and fail-safe copies, which is why datasets that are rebuilt often can cost more on it. A change takes about a day to apply, and you then wait 14 days before the dataset can be switched again.</p>';
   }
@@ -766,7 +767,7 @@ const BB = (() => {
       let h = list.slice(0, open ? list.length : free).map((p, i) => driver(p, i, true, maxShare)).join('');
       if (!open && list.length > free) {
         const rest = m.patterns.slice(free), high = rest.reduce((a, p) => a + p.saving, 0);
-        h += '<div class="gate"><p><b>' + rest.length + ' more cost drivers</b>, ' + rest.filter(p => p.findings.length).length + ' of them with a fix' + (high >= 1 ? ', worth an estimated ' + usd(high * 0.5) + ' to ' + usd(high) + ' a month' : '') + '.</p>' + unlockBtn('Unlock the full report for ' + CONFIG.price) + '</div>';
+        h += '<div class="gate"><p><b>' + rest.length + ' more cost drivers</b>, ' + rest.filter(p => p.findings.length).length + ' of them with a fix' + (high >= 1 ? ', worth an estimated ' + usd(high * 0.5) + ' to ' + usd(high) + ' a month' : '') + '.</p>' + unlockBtn() + '</div>';
         h += list.slice(free, free + 7).map((p, i) => driver(p, i + free, false, maxShare)).join('');
       }
       const hidden = m.patterns.length - (open ? list.length : Math.min(list.length, free + 7));
@@ -867,9 +868,6 @@ const BB = (() => {
   function showSql() { $('runWith').textContent = st.region.toUpperCase() + ' region, last ' + st.days + ' days.'; $('sqlBox').textContent = sqlText(st.tab); $('tabC').setAttribute('aria-pressed', st.tab === 'compute'); $('tabS').setAttribute('aria-pressed', st.tab === 'storage'); }
   function openUnlock() {
     $('codeMsg').textContent = '';
-    const a = $('buyLink');
-    if (CONFIG.checkoutUrl) { a.href = CONFIG.checkoutUrl; a.textContent = 'Get an unlock code for ' + CONFIG.price; a.removeAttribute('aria-disabled'); a.style.opacity = ''; $('buyNote').textContent = 'Checkout opens in a new tab.'; }
-    else { a.removeAttribute('href'); a.textContent = 'Checkout opens soon'; a.setAttribute('aria-disabled', 'true'); a.style.opacity = '.5'; $('buyNote').textContent = 'Payment is being connected. Please check back shortly.'; }
     $('dlg').showModal();
   }
 
@@ -916,7 +914,7 @@ const BB = (() => {
   function start(d) {
     if (d && d.S) { Object.assign(st.S, d.S); ['region', 'days', 'tab', 'unlocked', 'compute', 'storage'].forEach(k => { if (d[k] != null) st[k] = d[k]; }); if (d.mode === 'own' && (st.compute || st.storage)) st.mode = 'own'; }
     try { if (localStorage.getItem('bb_unlocked') === '1') st.unlocked = true; } catch (e) {}
-    $('priceTag').textContent = CONFIG.price;
+    $('priceTag').textContent = CONFIG.price; $('buyCta').innerHTML = unlockBtn();
     if (CONFIG.contactEmail) { $('tuneCard').hidden = false; $('tuneMail').textContent = CONFIG.contactEmail; $('footMail').textContent = ' Questions: ' + CONFIG.contactEmail; }
     Object.keys(PRICE).forEach(id => { $(id).value = st.S[PRICE[id]]; });
     $('region').value = st.region; $('days').value = String(st.days);
