@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BytesBilled BigQuery audit</title>
 <meta name="claude:search" content="BytesBilled is a BigQuery cost audit tool. A person runs one read-only query in BigQuery, drops the exported CSV into the page, and sees a ranked list of the most expensive query patterns with fixes, an on-demand versus Editions pricing check and storage billing savings. It looks like an itemized bill with dot-leader line items and expandable rows. Also called a BigQuery bill analyzer, cost optimizer or FinOps audit.">
+<meta name="description" content="Run one read-only query in BigQuery, drop the result on this page, and see which queries, dashboards and datasets cost the most, with the fix for each. Runs in your browser. Nothing is uploaded.">
+<link rel="canonical" href="https://priyeshrk003.github.io/bytesbilled/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="BytesBilled: your BigQuery bill, itemized">
+<meta property="og:description" content="A BigQuery cost audit that runs in your browser. One read-only query in, a ranked list of cost drivers and fixes out. No access to your project.">
+<meta property="og:url" content="https://priyeshrk003.github.io/bytesbilled/">
+<meta property="og:image" content="https://priyeshrk003.github.io/bytesbilled/assets/cover.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23101c30'/%3E%3Cpath d='M8 10h16M8 16h16M8 22h9' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='23.5' cy='22' r='2.3' fill='%238fa6ff'/%3E%3C/svg%3E">
 <style>
 /* Fonts are served from this site (fonts/), not from Google Fonts. Licences: fonts/OFL-MartianMono.txt and fonts/OFL-SchibstedGrotesk.txt */
 @font-face{font-family:'Martian Mono';font-style:normal;font-weight:400 800;font-stretch:75% 112.5%;font-display:swap;src:url('fonts/martian-mono-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
@@ -83,6 +92,7 @@ button,input,select{font:inherit;color:inherit}
 .facts span{display:block;font-size:13px;line-height:1.35;margin-top:4px;color:var(--muted)}
 .tools{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .tools .btn{padding:7px 12px;font-size:14px}
+.offer{margin:16px 0 0;padding:12px 14px;border-left:3px solid var(--good);background:var(--tint)}
 @media (max-width:700px){.cols{grid-template-columns:1fr}.facts{grid-template-columns:1fr 1fr}.due{align-items:flex-start;text-align:left}}
 </style>
 <section class="wrap" id="report" aria-live="polite">
@@ -106,8 +116,10 @@ button,input,select{font:inherit;color:inherit}
     <div class="facts" id="stFacts"></div>
     <div class="tools">
       <button class="btn" id="copyMd" type="button" hidden>Copy the full report as Markdown</button>
+      <button class="btn" id="printBtn" type="button" hidden>Print or save as PDF</button>
       <button class="btn" id="toSample" type="button" hidden>Back to the sample audit</button>
     </div>
+    <p class="offer" id="tuneOffer" hidden></p>
   </div>
 </section>
 
@@ -223,6 +235,7 @@ details.opt summary{cursor:pointer;color:var(--accent);font-weight:500}
     <button class="btn primary" id="copySql" type="button">Copy query</button>
   </div>
   <pre id="sqlBox" tabindex="0"></pre>
+  <p class="note">These queries are new. If BigQuery returns an error, <a href="https://github.com/priyeshrk003/bytesbilled/issues">report it on GitHub</a> and include the message.</p>
   <label class="drop" id="drop" for="fileIn">
     <b>Drop your CSV here, or choose a file</b>
     <span class="muted">It is read by this page and never sent anywhere.</span>
@@ -290,6 +303,14 @@ dialog input,dialog textarea{width:100%;background:var(--bg);border:1px solid va
 dialog textarea{height:240px}
 .dl-row{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
 #codeMsg{margin:0;color:var(--crit);min-height:1.4em}
+.note a,footer a,.faq a{color:var(--accent)}
+@media print{
+html:root{--bg:#fff!important;--paper:#fff!important;--ink:#101c30!important;--muted:#566380!important;--line:#b9c1d1!important;--accent:#2445d4!important;--tint:#eef1f6!important;--crit:#bf2d25!important;--warn:#946000!important;--good:#13704a!important;color-scheme:light}
+.mast .tag,.hero .lede,.hero .cta,#own,#buy,.faq,.tools,.cue,.cp,.gate,.offer,dialog{display:none!important}
+.hero{padding-top:0;padding-bottom:12px}.hero h1{font-size:26px}
+.sec{padding-top:22px}.drv,.card,.facts{break-inside:avoid}
+pre{white-space:pre-wrap;overflow:visible}.stamp{animation:none}
+}
 </style>
 <section class="wrap sec faq">
   <h2>Questions</h2>
@@ -297,9 +318,10 @@ dialog textarea{height:240px}
   <details><summary>What does the export contain?</summary><p>Aggregates per query pattern: run counts, bytes billed, slot time, the tables referenced and the first 500 characters of one example query. The storage export contains byte totals per dataset. No table rows are read.</p></details>
   <details><summary>How accurate are the numbers?</summary><p>Spend is calculated from the bytes and slot time BigQuery recorded, at the prices you set. Savings are estimates built on stated assumptions, shown under Prices and assumptions. Your invoice is the source of truth.</p></details>
   <details><summary>Does this work with reservations?</summary><p>Yes. Jobs that ran on a reservation are costed by slot time at the slot-hour price you enter. Jobs that ran on-demand are costed by bytes billed.</p></details>
+  <details><summary>Can I read the code?</summary><p>Yes. The page is a single HTML file, and it is public on <a href="https://github.com/priyeshrk003/bytesbilled">GitHub</a> together with both queries, so you can check what the queries read before you run them.</p></details>
   <details><summary>Is this a Google product?</summary><p>No. BytesBilled is independent and is not affiliated with or endorsed by Google.</p></details>
 </section>
-<footer class="wrap">BigQuery and Looker Studio are trademarks of Google LLC. Every figure on this page is an estimate for planning, not a quote or an invoice.<span id="footMail"></span></footer>
+<footer class="wrap">BigQuery and Looker Studio are trademarks of Google LLC. Every figure on this page is an estimate for planning, not a quote or an invoice. <a href="https://github.com/priyeshrk003/bytesbilled">Source and queries on GitHub</a>. <a href="https://github.com/priyeshrk003/bytesbilled/issues">Report a problem</a>.<span id="footMail"></span></footer>
 
 <dialog id="dlg">
   <form id="dlgForm">
@@ -710,6 +732,9 @@ const BB = (() => {
     $('stKind').className = 'eyebrow' + (sample ? '' : ' own');
     $('toSample').hidden = sample;
     $('copyMd').hidden = !(open && m);
+    $('printBtn').hidden = !(open && m) || !!window.claude;
+    const offer = $('tuneOffer');
+    if (!sample && m && m.saveHigh >= 1000 && CONFIG.contactEmail) { offer.hidden = false; offer.textContent = 'This report shows about ' + usd(m.saveLow) + ' to ' + usd(m.saveHigh) + ' a month avoidable. Want the fixes made for you at a fixed fee? Write to ' + CONFIG.contactEmail + '.'; } else offer.hidden = true;
     ['driversSec', 'pricingSec'].forEach(id => { $(id).hidden = !m; });
     if (m) {
       $('stPeriod').textContent = m.first + ' to ' + m.last + ' · ' + m.days + ' days · ' + int(m.runs) + ' query jobs';
@@ -786,6 +811,7 @@ const BB = (() => {
     $('goOwn').addEventListener('click', () => $('own').scrollIntoView({ behavior: 'smooth' }));
     $('toSample').addEventListener('click', () => { st.mode = 'sample'; render(); });
     $('copyMd').addEventListener('click', e => copy(toMd(), e.currentTarget));
+    $('printBtn').addEventListener('click', () => { const closed = [...document.querySelectorAll('details.drv:not([open])')]; closed.forEach(d => { d.open = true; }); const restore = () => { closed.forEach(d => { d.open = false; }); window.removeEventListener('afterprint', restore); }; window.addEventListener('afterprint', restore); window.print(); });
     $('copySql').addEventListener('click', e => copy(sqlText(st.tab), e.currentTarget));
     $('tabC').addEventListener('click', () => { st.tab = 'compute'; showSql(); });
     $('tabS').addEventListener('click', () => { st.tab = 'storage'; showSql(); });
