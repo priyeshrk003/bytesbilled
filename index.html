@@ -655,7 +655,7 @@ const BB = (() => {
 
 <script>
 (() => {
-  const CONFIG = { price: '$99', checkoutUrl: '', contactEmail: '', codeHash: 4126590221050403 };
+  const CONFIG = { price: '$99', checkoutUrl: 'https://priyeshk22.gumroad.com/l/bytesbilled', contactEmail: '', codeHash: 4126590221050403 };
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const usd = BB.usd, gib = BB.gib, pct = x => Math.round(x * 100) + '%', int = x => Math.round(x).toLocaleString('en-US');
