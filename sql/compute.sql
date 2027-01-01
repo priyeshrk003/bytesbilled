@@ -64,7 +64,7 @@ SELECT * FROM (
   GROUP BY pattern_id
   ORDER BY SUM(IF(j_res, 0, j_bytes)) / POW(1024, 4) * 6.25
          + SUM(IF(j_res, j_slot_ms, 0)) / 3600000 * 0.06 DESC
-  LIMIT 2000
+  LIMIT 500
 )
 UNION ALL
 SELECT

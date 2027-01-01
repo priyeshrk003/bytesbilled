@@ -53,6 +53,8 @@ button,input,select{font:inherit;color:inherit}
 .lede{max-width:60ch;font-size:18px;color:var(--muted);margin:18px 0 22px}
 .cta{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .cta span{font-size:14px;color:var(--muted)}
+.hint{margin:12px 0 0;font-size:14px;color:var(--muted)}
+.lnk{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer}
 </style>
 <header class="mast wrap">
   <a class="logo" href="#top">Bytes<b>Billed</b></a>
@@ -62,12 +64,14 @@ button,input,select{font:inherit;color:inherit}
   <h1>Your BigQuery bill, itemized.</h1>
   <p class="lede">Run one read-only query in your project, drop the result here, and see which queries, dashboards and datasets cost the most, with the fix for each. No access to your project. The file never leaves this tab.</p>
   <div class="cta">
-    <button class="btn primary" id="goOwn" type="button">Audit my project</button>
-    <span>About five minutes. A sample audit is below.</span>
+    <a class="btn primary" id="goOwn" data-run="compute" href="https://console.cloud.google.com/bigquery" target="_blank" rel="noopener">Copy query and open BigQuery</a>
+    <span><span id="runWith"></span> <button class="lnk" id="changeRun" type="button">Change</button></span>
   </div>
+  <p class="hint">Paste the query, run it, then bring the results back here. A sample audit is below.</p>
 </section>
 
 <style>
+#unlockMsg{font-weight:700;color:var(--good);margin-top:0;margin-bottom:16px}
 .stmt{background:var(--paper);border:1px solid var(--line);border-top:3px solid var(--ink);padding:24px}
 .stmt-top{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start;border-bottom:2px dashed var(--line);padding-bottom:20px}
 .eyebrow{display:inline-block;font:500 11px var(--num);text-transform:uppercase;letter-spacing:.06em;padding:3px 8px;border:1px solid var(--warn);color:var(--warn);border-radius:2px;margin-bottom:10px}
@@ -95,6 +99,7 @@ button,input,select{font:inherit;color:inherit}
 .offer{margin:16px 0 0;padding:12px 14px;border-left:3px solid var(--good);background:var(--tint)}
 @media (max-width:700px){.cols{grid-template-columns:1fr}.facts{grid-template-columns:1fr 1fr}.due{align-items:flex-start;text-align:left}}
 </style>
+<p class="wrap" id="unlockMsg" role="status" hidden></p>
 <section class="wrap" id="report" aria-live="polite">
   <div class="stmt">
     <div class="stmt-top">
@@ -216,9 +221,9 @@ details.opt summary{cursor:pointer;color:var(--accent);font-weight:500}
   <h2>Audit your own project</h2>
   <p class="sub">Both queries read metadata only: job history and table sizes. They never read the rows in your tables, and the result is processed in this tab. Running them usually costs a few cents.</p>
   <div class="steps">
-    <div class="step"><b class="n">1</b><p><strong>Copy the query.</strong> Set your region and how far back to look. The compute export needs the BigQuery Resource Viewer role; the storage export needs BigQuery Metadata Viewer.</p></div>
-    <div class="step"><b class="n">2</b><p><strong>Run it in the BigQuery console.</strong> Then choose Save results and pick CSV (local file).</p></div>
-    <div class="step"><b class="n">3</b><p><strong>Drop the CSV below.</strong> Add the storage export too if you want the storage check. You can drop both files at once.</p></div>
+    <div class="step"><b class="n">1</b><p><strong>Copy the query and open BigQuery.</strong> It looks at the US region and the last 30 days unless you change that below. The compute export needs the BigQuery Resource Viewer role; the storage export needs BigQuery Metadata Viewer.</p></div>
+    <div class="step"><b class="n">2</b><p><strong>Paste it and click Run.</strong> Then choose Save results and pick Copy to clipboard.</p></div>
+    <div class="step"><b class="n">3</b><p><strong>Come back and paste.</strong> Press Ctrl+V or ⌘V anywhere on this page. If the results are too big to copy, save them as CSV and drop the file instead. The storage export is optional and works the same way.</p></div>
   </div>
   <div class="ctl">
     <div class="seg" role="group" aria-label="Which export">
@@ -232,16 +237,19 @@ details.opt summary{cursor:pointer;color:var(--accent);font-weight:500}
     <label for="days">Look back
       <select id="days"><option value="30">30 days</option><option value="60">60 days</option><option value="90">90 days</option></select>
     </label>
-    <button class="btn primary" id="copySql" type="button">Copy query</button>
+    <a class="btn primary" id="copySql" data-run="tab" href="https://console.cloud.google.com/bigquery" target="_blank" rel="noopener">Copy query and open BigQuery</a>
+    <button class="btn" id="copyOnly" type="button">Copy only</button>
   </div>
   <pre id="sqlBox" tabindex="0"></pre>
   <p class="note">These queries are new. If BigQuery returns an error, <a href="https://github.com/priyeshrk003/bytesbilled/issues">report it on GitHub</a> and include the message.</p>
   <label class="drop" id="drop" for="fileIn">
-    <b>Drop your CSV here, or choose a file</b>
-    <span class="muted">It is read by this page and never sent anywhere.</span>
-    <input type="file" id="fileIn" accept=".csv,text/csv" multiple>
+    <b>Paste your results here with Ctrl+V or ⌘V</b>
+    <span class="muted">Or drop a CSV, or click to choose a file. It is read by this page and never sent anywhere.</span>
+    <input type="file" id="fileIn" accept=".csv,.json,text/csv,application/json" multiple>
   </label>
+  <p style="margin:10px 0 0"><button class="btn" id="pasteBtn" type="button">Paste from clipboard</button></p>
   <p id="loadMsg" role="status"></p>
+  <p id="regionHelp" hidden><button class="btn" id="swapRegion" type="button"></button></p>
   <details class="opt">
     <summary>Prices and assumptions</summary>
     <p class="note">Query defaults are US list prices. Storage defaults are the us-central1 prices from the example in Google's documentation. Change them to match your region or contract and every number on the page updates.</p>
@@ -404,7 +412,7 @@ SELECT * FROM (
   GROUP BY pattern_id
   ORDER BY SUM(IF(j_res, 0, j_bytes)) / POW(1024, 4) * 6.25
          + SUM(IF(j_res, j_slot_ms, 0)) / 3600000 * 0.06 DESC
-  LIMIT 2000
+  LIMIT 500
 )
 UNION ALL
 SELECT
@@ -524,14 +532,24 @@ const BB = (() => {
     return 4294967296 * (2097151 & h2) + (h1 >>> 0);
   }
 
+  function parseJSON(text) {
+    let list;
+    try { list = JSON.parse(text); } catch (e) { list = text.split('\n').filter(l => l.trim()).map(l => JSON.parse(l)); }
+    if (!Array.isArray(list)) list = [list];
+    const rows = list.map(x => { const o = {}; Object.keys(x).forEach(k => { o[k.toLowerCase()] = x[k] == null ? '' : String(x[k]); }); return o; });
+    return { headers: rows.length ? Object.keys(rows[0]) : [], rows };
+  }
   function parseCSV(text) {
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    if (/^\s*[[{]/.test(text)) return parseJSON(text);
+    // The console copies results as tab-separated text; a saved file is comma-separated.
+    const sep = text.split('\n', 1)[0].includes('\t') ? '\t' : ',';
     const rows = []; let row = [], cell = '', q = false;
     for (let i = 0; i < text.length; i++) {
       const c = text[i];
       if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
-      else if (c === '"') q = true;
-      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === '"' && cell === '') q = true; // a quote inside an unquoted cell is just text, as in SQL strings
+      else if (c === sep) { row.push(cell); cell = ''; }
       else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
       else if (c !== '\r') cell += c;
     }
@@ -785,21 +803,68 @@ const BB = (() => {
     try { await navigator.clipboard.writeText(text); if (btn) { const t = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = t; }, 1400); } }
     catch (e) { $('txtArea').value = text; $('txtDlg').showModal(); $('txtArea').select(); }
   }
-  async function loadFiles(files) {
-    const ok = [], bad = [];
-    for (const f of files) {
+  const loadFiles = async files => loadTexts(await Promise.all(files.map(async f => ({ name: f.name, text: await f.text() }))));
+  function loadTexts(items) {
+    const ok = [], bad = []; let empty = false, cut = false;
+    for (const f of items) {
       let k = null, parsed = null;
-      try { parsed = BB.parseCSV(await f.text()); k = BB.kind(parsed.headers); } catch (e) { k = null; }
-      if (k && !parsed.rows.length) bad.push(f.name + ' has a header but no rows. Check that the query returned results.');
-      else if (k === 'compute') { st.compute = parsed.rows; ok.push('compute export, ' + parsed.rows.filter(r => r.row_type === 'pattern').length + ' query patterns'); }
+      try { parsed = BB.parseCSV(f.text); k = BB.kind(parsed.headers); } catch (e) { k = null; }
+      const pats = k === 'compute' ? parsed.rows.filter(r => r.row_type === 'pattern').length : 0;
+      if (k === 'compute' && !pats) { empty = true; bad.push('No query jobs found in the ' + st.region + ' region. Your data may be in another region.'); }
+      else if (k && !parsed.rows.length) bad.push(f.name + ' has a header but no rows. Check that the query returned results.');
+      else if (k === 'compute') { st.compute = parsed.rows; cut = !['total', 'source', 'user'].every(t => parsed.rows.some(r => r.row_type === t)); ok.push('compute export, ' + pats + ' query patterns'); }
       else if (k === 'storage') { st.storage = parsed.rows; ok.push('storage export, ' + parsed.rows.length + ' datasets'); }
-      else bad.push(f.name + ' is not a BytesBilled export. Run the query from step 1 and save the result as CSV.');
+      else bad.push(f.name + ' is not a BytesBilled export. Run the query from step 1, then copy the results with their header row or save them as CSV.');
     }
-    if (ok.length) { if (st.mode === 'sample') { st.mode = 'own'; } render(); $('report').scrollIntoView({ behavior: 'smooth' }); }
-    $('loadMsg').className = bad.length ? 'err' : '';
-    $('loadMsg').textContent = (ok.length ? 'Loaded: ' + ok.join('; ') + '. ' : '') + bad.join(' ');
+    if (cut) bad.push('These results look incomplete, so the totals may be too low. Save them as CSV and drop the file here instead.');
+    if (ok.length) { if (st.mode === 'sample') { st.mode = 'own'; } render(); }
+    say((ok.length ? 'Loaded: ' + ok.join('; ') + '. ' : '') + bad.join(' '), bad.length > 0);
+    $('regionHelp').hidden = !empty;
+    $('swapRegion').textContent = 'Switch the query to ' + otherRegion().toUpperCase();
+    (ok.length && !bad.length ? $('report') : $('loadMsg')).scrollIntoView({ behavior: 'smooth', block: ok.length && !bad.length ? 'start' : 'center' });
   }
-  function showSql() { $('sqlBox').textContent = sqlText(st.tab); $('tabC').setAttribute('aria-pressed', st.tab === 'compute'); $('tabS').setAttribute('aria-pressed', st.tab === 'storage'); }
+  const otherRegion = () => st.region === 'us' ? 'eu' : 'us';
+  function say(text, err) { $('loadMsg').className = err ? 'err' : ''; $('loadMsg').textContent = text; }
+  // Copies before the new tab takes focus. The async clipboard API can lose that race, so it is not used here.
+  function copyNow(text) {
+    const t = document.createElement('textarea');
+    t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:0;opacity:0';
+    document.body.appendChild(t); t.select();
+    let done = false; try { done = document.execCommand('copy'); } catch (e) {}
+    t.remove(); return done;
+  }
+  function runIn(e) {
+    if (e.currentTarget.dataset.run === 'compute') { st.tab = 'compute'; showSql(); }
+    const text = sqlText(st.tab);
+    if (!copyNow(text)) { e.preventDefault(); copy(text); return; }
+    $('regionHelp').hidden = true;
+    say('Query copied. Paste it in BigQuery, click Run, copy the results, then come back and paste them here.');
+    $('drop').scrollIntoView({ block: 'center' });
+  }
+  async function pasteClick() {
+    let text = '';
+    try { text = await navigator.clipboard.readText(); } catch (e) { say('Your browser did not allow this button to read the clipboard. Press Ctrl+V or \u2318V instead.', true); return; }
+    if (text.trim()) loadTexts([{ name: 'The pasted text', text }]); else say('The clipboard is empty. Copy the results in BigQuery first.', true);
+  }
+
+  // Unlocking: a typed code, a link that carries the code after #unlock=, or an unlock in another tab.
+  const codeOk = c => CONFIG.codeHashes.includes(BB.hash(c.trim().toUpperCase()));
+  function unlocked(msg) {
+    st.unlocked = true;
+    if ($('dlg').open) $('dlg').close();
+    render();
+    $('unlockMsg').hidden = false; $('unlockMsg').textContent = msg;
+  }
+  function saveUnlock() { try { localStorage.setItem('bb_unlocked', '1'); } catch (e) {} }
+  function unlockFromLink() {
+    const m = /^#unlock=(.+)$/.exec(location.hash);
+    if (!m) return;
+    history.replaceState(null, '', location.pathname + location.search); // keep the code out of the address bar and history
+    let c = ''; try { c = decodeURIComponent(m[1]); } catch (e) {}
+    if (codeOk(c)) { saveUnlock(); unlocked(st.mode === 'own' ? 'Full report unlocked.' : 'Full report unlocked in this browser. If your audit is open in another tab, go back to it: it is unlocked there too. Otherwise, load your results below.'); }
+    else { openUnlock(); $('codeMsg').textContent = 'The code in that link did not work. Paste the code from your receipt.'; }
+  }
+  function showSql() { $('runWith').textContent = st.region.toUpperCase() + ' region, last ' + st.days + ' days.'; $('sqlBox').textContent = sqlText(st.tab); $('tabC').setAttribute('aria-pressed', st.tab === 'compute'); $('tabS').setAttribute('aria-pressed', st.tab === 'storage'); }
   function openUnlock() {
     $('codeMsg').textContent = '';
     const a = $('buyLink');
@@ -809,11 +874,22 @@ const BB = (() => {
   }
 
   function bind() {
-    $('goOwn').addEventListener('click', () => $('own').scrollIntoView({ behavior: 'smooth' }));
+    document.querySelectorAll('[data-run]').forEach(a => a.addEventListener('click', runIn));
+    $('changeRun').addEventListener('click', () => { $('own').scrollIntoView({ behavior: 'smooth' }); $('region').focus({ preventScroll: true }); });
+    $('pasteBtn').addEventListener('click', pasteClick);
+    $('swapRegion').addEventListener('click', () => { st.region = otherRegion(); $('region').value = st.region; showSql(); $('regionHelp').hidden = true; say('The query now looks at ' + st.region.toUpperCase() + '. Copy it and run it again.'); $('copySql').focus(); });
+    document.addEventListener('paste', e => {
+      if (e.target.closest && e.target.closest('input,textarea,select,dialog')) return;
+      const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+      const files = e.clipboardData ? [...e.clipboardData.files] : [];
+      if (text.trim()) { e.preventDefault(); loadTexts([{ name: 'The pasted text', text }]); } else if (files.length) { e.preventDefault(); loadFiles(files); }
+    });
+    window.addEventListener('hashchange', unlockFromLink);
+    window.addEventListener('storage', e => { if (e.key === 'bb_unlocked' && e.newValue === '1' && !st.unlocked) unlocked('Full report unlocked.'); });
     $('toSample').addEventListener('click', () => { st.mode = 'sample'; render(); });
     $('copyMd').addEventListener('click', e => copy(toMd(), e.currentTarget));
     $('printBtn').addEventListener('click', () => { const closed = [...document.querySelectorAll('details.drv:not([open])')]; closed.forEach(d => { d.open = true; }); const restore = () => { closed.forEach(d => { d.open = false; }); window.removeEventListener('afterprint', restore); }; window.addEventListener('afterprint', restore); window.print(); });
-    $('copySql').addEventListener('click', e => copy(sqlText(st.tab), e.currentTarget));
+    $('copyOnly').addEventListener('click', e => copy(sqlText(st.tab), e.currentTarget));
     $('tabC').addEventListener('click', () => { st.tab = 'compute'; showSql(); });
     $('tabS').addEventListener('click', () => { st.tab = 'storage'; showSql(); });
     $('region').addEventListener('input', e => { st.region = e.target.value.toLowerCase().replace(/^region-/, '').replace(/[^a-z0-9-]/g, '') || 'us'; showSql(); });
@@ -832,7 +908,7 @@ const BB = (() => {
     $('dlgClose').addEventListener('click', () => $('dlg').close());
     $('dlgForm').addEventListener('submit', e => {
       e.preventDefault();
-      if (CONFIG.codeHashes.includes(BB.hash($('code').value.trim().toUpperCase()))) { st.unlocked = true; try { localStorage.setItem('bb_unlocked', '1'); } catch (x) {} $('code').value = ''; $('dlg').close(); render(); }
+      if (codeOk($('code').value)) { saveUnlock(); $('code').value = ''; unlocked('Full report unlocked.'); }
       else $('codeMsg').textContent = 'That code or coupon did not match. Check it for typos.';
     });
     $('txtForm').addEventListener('submit', e => { e.preventDefault(); $('txtDlg').close(); });
@@ -844,7 +920,7 @@ const BB = (() => {
     if (CONFIG.contactEmail) { $('tuneCard').hidden = false; $('tuneMail').textContent = CONFIG.contactEmail; $('footMail').textContent = ' Questions: ' + CONFIG.contactEmail; }
     Object.keys(PRICE).forEach(id => { $(id).value = st.S[PRICE[id]]; });
     $('region').value = st.region; $('days').value = String(st.days);
-    bind(); showSql(); render();
+    bind(); showSql(); render(); unlockFromLink();
   }
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(() => { const s = { S: st.S, region: st.region, days: st.days, tab: st.tab, mode: st.mode, unlocked: st.unlocked }; try { if (JSON.stringify([st.compute, st.storage]).length < 4e5) { s.compute = st.compute; s.storage = st.storage; } } catch (e) {} return s; });
